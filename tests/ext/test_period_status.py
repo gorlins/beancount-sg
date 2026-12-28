@@ -53,20 +53,20 @@ def cells(body, account):
     return [(classes, html.unescape(tooltip)) for classes, tooltip in found]
 
 
-def test_grid_is_newest_first(tmp_path):
+def test_grid_is_oldest_to_newest(tmp_path):
     body = page(tmp_path)
-    assert re.findall(r"<th>(Q\d)</th>", body) == ["Q4", "Q3", "Q2", "Q1"]
+    assert re.findall(r"<th>(Q\d)</th>", body) == ["Q1", "Q2", "Q3", "Q4"]
     assert cells(body, "Assets:Checking") == [
-        ("ps-missing", "2023-Q4: missing\nmissing USD balance on or after 2024-01-01"),
-        ("ps-missing", "2023-Q3: missing\nmissing USD balance on or after 2023-10-01"),
-        ("ps-complete", "2023-Q2: complete"),
         (
             "ps-complete ps-unofficial",
             "2023-Q1: complete\nunofficial: no statement covers all of it",
         ),
+        ("ps-complete", "2023-Q2: complete"),
+        ("ps-missing", "2023-Q3: missing\nmissing USD balance on or after 2023-10-01"),
+        ("ps-missing", "2023-Q4: missing\nmissing USD balance on or after 2024-01-01"),
     ]
     old = [classes for classes, _ in cells(body, "Assets:Old")]
-    assert old == ["ps-not-open", "ps-complete", "ps-not-open", "ps-not-open"]
+    assert old == ["ps-not-open", "ps-not-open", "ps-complete", "ps-not-open"]
     assert "Assets:Untracked</a>" not in body
 
 
