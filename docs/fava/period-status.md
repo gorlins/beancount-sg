@@ -149,8 +149,9 @@ transaction is missing balances for the periods between. Closed accounts are lis
 
 ## The report
 
-There's a row per account and a column per period, newest first. Hover over a cell for the reasons
-for its status, or click it for the account's transactions in that period.
+There's a row per account and a column per period, oldest to newest. A grid too wide to fit opens at
+the latest period; scroll left for earlier ones. Hover over a cell for the reasons for its status,
+or click it for the account's transactions in that period.
 
 Only periods that have ended are shown. Statuses come from the whole ledger, whatever Fava's
 filters, but the time filter picks which periods are shown.

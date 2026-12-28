@@ -7,8 +7,8 @@ postings (default: any account with an ``Uncategorized`` component):
       'uncategorized_accounts': ['Expenses:Unknown'],
     }"
 
-The "Period Status" report is a grid by period, newest first, of the accounts with
-Fava's ``fava-uptodate-indication`` metadata, each with its subaccounts; see
+The "Period Status" report is a grid by period, oldest to newest, of the accounts
+with Fava's ``fava-uptodate-indication`` metadata, each with its subaccounts; see
 `beancount_sg.ext.period_status.periods` for how rows are chosen and what each status means.
 Only periods that have ended are shown. Statuses come from the whole ledger,
 whatever Fava's filters, but the time filter picks which periods are shown.
@@ -77,7 +77,7 @@ class PeriodStatus(FavaExtensionBase):
     report_title = "Period Status"
 
     def accounts(self) -> list[AccountPeriods]:
-        """The tracked accounts' periods, newest first, that the time filter selects.
+        """The tracked accounts' periods that the time filter selects.
 
         Accounts that weren't open in any of them are left out.
         """
@@ -95,7 +95,7 @@ class PeriodStatus(FavaExtensionBase):
         ):
             periods = tuple(
                 status
-                for status in reversed(account.periods)
+                for status in account.periods
                 if shown is None
                 or (status.period.begin < shown.end and status.period.end > shown.begin)
             )

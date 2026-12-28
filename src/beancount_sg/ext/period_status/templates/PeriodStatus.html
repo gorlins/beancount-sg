@@ -1,6 +1,13 @@
 <style>
-  .ps-grid { overflow-x: auto; }
-  .ps-grid table { border-collapse: separate; border-spacing: 3px; }
+  /* Right to left, only so that a grid too wide to fit starts scrolled to the latest period. */
+  .ps-grid { overflow-x: auto; direction: rtl; }
+  .ps-grid table {
+    direction: ltr;
+    margin-left: 0;
+    margin-right: auto;
+    border-collapse: separate;
+    border-spacing: 3px;
+  }
   .ps-grid th, .ps-grid td { border: 0; text-align: center; }
   .ps-grid tr > :first-child {
     position: sticky;
