@@ -62,8 +62,7 @@ from decimal import Decimal
 from beancount.core import account as account_lib
 from beancount.core.data import Balance, Close, Directive, Document, Open, Transaction
 
-# The Open metadata key Fava uses to show an account's status.
-UPTODATE_KEY = "fava-uptodate-indication"
+from beancount_sg.plugins.uptodate_subaccounts import META_KEY as UPTODATE_KEY
 
 # The Open metadata key that says whether an account has a row of its own.
 ROW_KEY = "period-status"
