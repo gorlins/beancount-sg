@@ -19,19 +19,19 @@ A period is **complete** if it's balanced, covered, and reviewed:
 | | Means | From |
 | --- | --- | --- |
 | **Balanced** | Its closing balance is confirmed | `balance` directives |
-| **Covered** | There are no gaps between its documents, for accounts that have any with a period | `document` directives |
+| **Covered** | Its documents cover every day of it | `document` directives |
 | **Reviewed** | None of its transactions are flagged `!` or uncategorized | transactions |
 
 Beancount can't tell whether a transaction is missing. A passing balance assertion is the evidence
-that none is, since the total would be wrong (unless the missing ones cancel out). Documents are an
-optional second check.
+that none is, since the total would be wrong (unless the missing ones cancel out). Documents are
+the second check: an account on this page gets statements, so every period should have them.
 
 Each cell shows the first of these that applies:
 
 - **Grey:** the account wasn't open.
 - **Red (✗), failing:** a balance assertion that checks the period fails, so the ledger is wrong.
-- **Light red (?), missing:** no balance assertion confirms the period, or its documents have a gap.
-  Nothing is known to be wrong, but there's something to import.
+- **Light red (?), missing:** no balance assertion confirms the period, or part of it has no document.
+  Nothing is known to be wrong, but there's something to add.
 - **Amber (!), needs review:** balanced and covered, but not reviewed.
 - **Green (✓), complete.**
 
@@ -64,8 +64,9 @@ it's closed during the period with something left, any assertion after its last 
 
 ### Covered
 
-This is only checked for accounts with `document` directives that say what period they cover, in
-either way:
+A period is covered if `document` directives cover every day that the account was open in it. One
+with no documents isn't covered, whatever the account has in other periods. A document says what
+period it covers in either way:
 
 ```beancount
 2024-04-01 document Assets:Bank:Checking "documents/2024-Q1.statement.pdf"
@@ -81,9 +82,18 @@ either way:
   dates, e.g. `2024-03.statement.pdf`. A single date is the document's date, not a period, and a
   year alone needs metadata, since `2024.1099.pdf` isn't a year's statement.
 
-From the first day that an account's documents cover, days that none of them cover are a gap.
-Earlier days are left to the balance, so you can start recording documents at any time. A document on a
-parent covers its subaccounts too.
+A document without a period is ignored. One can be on the account, any subaccount in its row, or a
+parent, since a row is what gets a single statement; give a subaccount with its own statements
+[its own row](#choosing-accounts).
+
+If you won't be adding older statements, set the first day that needs documents. Periods before it
+only need to be balanced and reviewed:
+
+```beancount
+2020-01-01 custom "fava-extension" "beancount_sg.ext.period_status" "{
+  'documents_since': '2024-01-01',
+}"
+```
 
 The document's own date doesn't matter. The day after the period, as above, is the date of the
 balance it confirms.
@@ -97,8 +107,8 @@ Each document and balance assertion is either from a **statement** or from a **f
 - Without it, a directive with metadata starting with `plaid_` is from a feed, as the importers of
   [beancount-yapp](https://github.com/gorlins/beancount-yapp) add. Any other is from a statement.
 
-A period is unofficial if its documents cover days that its statements don't. If it has no documents
-with a period, it's unofficial if only feeds' assertions balance it.
+A period is unofficial if feeds' documents cover days that statements don't. If no documents cover
+any of it, it's unofficial if only feeds' assertions balance it.
 
 ### Reviewed
 

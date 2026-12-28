@@ -23,9 +23,9 @@ ledger's directives; nothing else is known about a period:
   before its date, so this confirms the closing balance, and that nothing up to it
   is missing except what cancels out. A row holding nothing needs any one
   assertion, e.g. of zero; an account closed at zero needs none.
-- **Covered:** no gaps in its documents' periods, from the first day any of them
-  covers. Beancount can't tell whether transactions are missing, so this is only
-  checked for accounts with documents that say what period they cover.
+- **Covered:** documents cover every day of it that the row was open. A row is an
+  account that gets statements, so each period should have them. An optional date
+  exempts the days before it, for older statements that won't be added.
 - **Reviewed:** none of its transactions are flagged ``!`` or have an uncategorized
   posting.
 - **Complete:** balanced, covered and reviewed.
@@ -36,7 +36,8 @@ one would hide every missing statement before it.
 
 **Documents.** A document covers the period in its ``period`` metadata, or that its
 file is named for, e.g. ``2024-Q1.statement.pdf``; see `document_period`. Its date
-doesn't matter. It applies to its account and that account's subaccounts:
+doesn't matter, and one without a period is ignored. It can be on any of the row's
+accounts, or a parent of the row:
 
     2024-04-01 document Assets:Bank:Checking "2024-Q1.statement.pdf"
       period: "2024-Q1"
@@ -44,8 +45,8 @@ doesn't matter. It applies to its account and that account's subaccounts:
 **Unofficial.** A document or balance is from a statement unless its ``source``
 metadata is something other than ``statement``, e.g. ``plaid``, or, without a
 ``source``, it has ``plaid_`` metadata, as beancount-yapp's importers add. Those are
-from a feed. A period is unofficial if statements alone don't cover all that its
-documents do or, without documents, if only feeds' assertions balance it.
+from a feed. A period is unofficial if feeds' documents cover days that statements
+don't or, if no documents cover any of it, if only feeds' assertions balance it.
 """
 
 from __future__ import annotations
@@ -144,7 +145,7 @@ class Period:
 class Status(enum.Enum):
     COMPLETE = "complete"
     REVIEW = "review"  # balanced and covered, but not reviewed
-    MISSING = "missing"  # no balance, or a gap between documents
+    MISSING = "missing"  # no balance, or no document for part of it
     FAILING = "failing"  # a balance assertion fails
     NOT_OPEN = "not-open"
 
@@ -157,7 +158,7 @@ class AccountPeriod:
     status: Status
     # Covered or confirmed only by a feed, for at least part of the period.
     unofficial: bool = False
-    # Balances and data the ledger lacks.
+    # Balances and documents the ledger lacks.
     missing: tuple[str, ...] = ()
     # Balance assertions that fail.
     failing: tuple[str, ...] = ()
@@ -251,17 +252,6 @@ def gaps(days: Days, covered: Iterable[Days]) -> list[Days]:
     return found
 
 
-def merged(ranges: Iterable[Days]) -> list[Days]:
-    """The days in any of the ranges, as separate ranges in order."""
-    found: list[Days] = []
-    for days in sorted(ranges):
-        if found and days.start <= found[-1].end:
-            found[-1] = Days(found[-1].start, max(found[-1].end, days.end))
-        else:
-            found.append(days)
-    return found
-
-
 def is_within(account: str, parent: str) -> bool:
     """Whether the account is ``parent`` or under it."""
     return account == parent or account.startswith(f"{parent}{account_lib.sep}")
@@ -292,16 +282,19 @@ class _Member:
 class _Row:
     """What the ledger says about a row's accounts, together."""
 
-    def __init__(self, name: str, members: dict[str, _Member]) -> None:
+    def __init__(
+        self, name: str, members: dict[str, _Member], documents_since: datetime.date | None
+    ) -> None:
         self.name = name
         self.members = members
+        self.documents_since = documents_since
         self.opened = min(member.opened for member in members.values())
         closes = [member.closed for member in members.values()]
         self.closed = None if None in closes else max(closes)
         self.last_transaction: datetime.date | None = None
         self.assertions: list[Balance] = []
-        # The days documents cover, with their account and whether they're from a feed.
-        self.documents: list[tuple[str, Days, bool]] = []
+        # The days documents cover, with whether they're from a feed.
+        self.documents: list[tuple[Days, bool]] = []
         # Changes in each account's units by currency, uncategorized transactions and
         # flagged ones, by period.
         self.changes: dict[Period, dict[tuple[str, str], Decimal]] = defaultdict(
@@ -346,7 +339,7 @@ class _Row:
         ):
             return AccountPeriod(period, Status.NOT_OPEN)
 
-        missing, unofficial = self._coverage(period)
+        missing, unofficial = self._coverage(_open_days(period, self.opened, self.closed))
         failing = [
             entry
             for entry in self.assertions
@@ -401,32 +394,20 @@ class _Row:
             return currency
         return f"{currency} in {subaccount}"
 
-    def _coverage(self, period: Period) -> tuple[list[str], bool | None]:
-        """What data the documents miss, and whether part of it is only from a feed.
+    def _coverage(self, days: Days) -> tuple[list[str], bool | None]:
+        """What documents are missing, and whether part of it is only from a feed.
 
-        The latter is None if the documents don't say anything about the period. An
-        account goes by its own documents and its parents'.
+        The latter is None if no documents cover any of these days.
         """
-        missing: list[Days] = []
-        unofficial = None
-        for name, member in self.members.items():
-            if member.opened >= period.end or (member.closed and member.closed <= period.start):
-                continue
-            documents = [
-                (covered, feed)
-                for account, covered, feed in self.documents
-                if is_within(name, account)
-            ]
-            days = _open_days(period, member.opened, member.closed)
-            first = min((covered.start for covered, _ in documents), default=None)
-            if first is None or first >= days.end:
-                continue
-            recorded = Days(max(days.start, first), days.end)
-            absent = gaps(recorded, (covered for covered, _ in documents))
-            no_statement = gaps(recorded, (covered for covered, feed in documents if not feed))
-            missing += absent
-            unofficial = bool(unofficial) or no_statement != absent
-        return [f"data for {gap}" for gap in merged(missing)], unofficial
+        required = days
+        if self.documents_since is not None:
+            start = min(max(days.start, self.documents_since), days.end)
+            required = Days(start, days.end)
+        uncovered = gaps(days, (covered for covered, _ in self.documents))
+        no_statement = gaps(days, (covered for covered, feed in self.documents if not feed))
+        unofficial = None if uncovered == [days] else no_statement != uncovered
+        missing = gaps(required, (covered for covered, _ in self.documents))
+        return [f"document for {gap}" for gap in missing], unofficial
 
     def _closing_balance(self, period: Period) -> tuple[str | None, list[Balance], bool]:
         """What balance is missing, which fail, and whether only a feed confirms one."""
@@ -539,13 +520,14 @@ def account_periods(
     today: datetime.date,
     parse_period: ParsePeriod,
     uncategorized_accounts: Collection[str] | None = None,
+    documents_since: datetime.date | None = None,
 ) -> list[AccountPeriods]:
     """Each row's status in each period that ended by ``today``, by account name.
 
     Every row has the same periods, from the one in which the first account was
     opened. Closed accounts are included. Accounts opened since the last period
-    ended aren't. Documents whose period can't be read are ignored; see
-    `document_errors`.
+    ended aren't. Documents aren't required before ``documents_since``. Those whose
+    period can't be read are ignored; see `document_errors`.
     """
     entries = list(entries)
     current = Period.of(today)
@@ -556,7 +538,7 @@ def account_periods(
         if isinstance(entry, Open) and entry.account in row_names:
             member = _Member(entry.date, closes.get(entry.account))
             members[row_names[entry.account]][entry.account] = member
-    rows = {name: _Row(name, accounts) for name, accounts in members.items()}
+    rows = {name: _Row(name, accounts, documents_since) for name, accounts in members.items()}
 
     for entry in entries:
         if isinstance(entry, Transaction):
@@ -570,7 +552,7 @@ def account_periods(
             if days:
                 for name, row in rows.items():
                     if entry.account in row.members or is_within(name, entry.account):
-                        row.documents.append((entry.account, days, is_feed(entry)))
+                        row.documents.append((days, is_feed(entry)))
         elif isinstance(entry, Balance):
             # A row's own account might not be tracked itself.
             name = row_names.get(entry.account, entry.account)

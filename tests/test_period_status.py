@@ -17,7 +17,6 @@ from beancount_sg.period_status import (
     document_period,
     gaps,
     is_uncategorized,
-    merged,
     row_accounts,
 )
 
@@ -45,8 +44,12 @@ def day(text):
     return datetime.date.fromisoformat(text)
 
 
-def periods(ledger, today=TODAY, **kwargs):
-    """Each account's periods, by name (as in Fava's time filter)."""
+def periods(ledger, today=TODAY, documents_since=datetime.date.max, **kwargs):
+    """Each account's periods, by name (as in Fava's time filter).
+
+    Documents aren't required, unless ``documents_since`` says so.
+    """
+    kwargs["documents_since"] = documents_since
     entries, _, _ = loader.load_string(HEADER + ledger)
     return {
         account.account: {str(status.period): status for status in account.periods}
@@ -89,13 +92,6 @@ def test_gaps():
         days(10, 12),
         days(15, 20),
     ]
-
-
-def test_merged():
-    def days(start, end):
-        return Days(datetime.date(2024, 1, start), datetime.date(2024, 1, end))
-
-    assert merged([days(10, 12), days(1, 4), days(2, 3), days(4, 6)]) == [days(1, 6), days(10, 12)]
 
 
 def rows(*opens):
@@ -239,13 +235,12 @@ def test_a_transfer_within_a_row_is_one_transaction_to_review():
     assert found["2024-Q1"].review == ("1 transaction flagged !",)
 
 
-def test_a_subaccounts_documents_cover_only_itself():
+def test_a_document_on_any_of_a_rows_accounts_covers_it():
     found = periods(
-        BROKERAGE
-        + document("2024-01-01 - 2024-03-31", account="Assets:Broker:Cash")
-        + document("2024-01-01 - 2024-01-31", account="Assets:Broker:VTI")
+        BROKERAGE + document("2024-Q1", account="Assets:Broker:Cash"), documents_since=None
     )["Assets:Broker"]
-    assert found["2024-Q1"].missing[0] == "data for 2024-02-01 to 2024-03-31"
+    assert not any("document" in item for item in found["2024-Q1"].missing)
+    assert "document for 2024-04-01 to 2024-06-30" in found["2024-Q2"].missing
 
 
 def test_an_untracked_parents_balance_checks_its_currency_subaccounts():
@@ -446,17 +441,55 @@ BALANCES = """
 """
 
 
-def test_gaps_between_documents_are_missing_data():
+def test_every_period_needs_documents():
+    # An account with none is missing them all.
+    found = checking(BALANCES, documents_since=None)
+    assert [status.missing for status in found.values()] == [
+        ("document for 2024-01-01 to 2024-03-31",),
+        ("document for 2024-04-01 to 2024-06-30",),
+        ("document for 2024-07-01 to 2024-09-30",),
+    ]
+    # Documents for other periods don't cover one without any.
+    found = checking(BALANCES + document("2024-Q1") + document("2024-Q3"), documents_since=None)
+    assert [status.status for status in found.values()] == [
+        Status.COMPLETE,
+        Status.MISSING,
+        Status.COMPLETE,
+    ]
+
+
+def test_every_day_needs_a_document():
     found = checking(
-        BALANCES
-        # The first document starts mid-period: earlier days are left to the balance.
-        + document("2024-02-15 - 2024-04-14")
-        + document("2024-05-15 - 2024-06-30")
+        BALANCES + document("2024-02-15 - 2024-04-14") + document("2024-05-15 - 2024-09-30"),
+        documents_since=None,
     )
-    assert found["2024-Q1"].status is Status.COMPLETE
-    assert found["2024-Q2"].missing == ("data for 2024-04-15 to 2024-05-14",)
-    assert found["2024-Q3"].missing == ("data for 2024-07-01 to 2024-09-30",)
+    assert found["2024-Q1"].missing == ("document for 2024-01-01 to 2024-02-14",)
+    assert found["2024-Q2"].missing == ("document for 2024-04-15 to 2024-05-14",)
+    assert found["2024-Q3"].status is Status.COMPLETE
     assert not any(status.unofficial for status in found.values())
+
+
+def test_documents_are_only_required_since_a_date():
+    found = checking(BALANCES, documents_since=day("2024-05-01"))
+    assert found["2024-Q1"].status is Status.COMPLETE
+    assert found["2024-Q2"].missing == ("document for 2024-05-01 to 2024-06-30",)
+    assert found["2024-Q3"].missing == ("document for 2024-07-01 to 2024-09-30",)
+
+
+def test_documents_are_only_required_while_the_account_is_open():
+    found = periods(
+        """
+2024-02-10 open Assets:Short
+  fava-uptodate-indication: TRUE
+2024-04-20 close Assets:Short
+""",
+        documents_since=None,
+    )["Assets:Short"]
+    assert [status.missing for status in found.values()] == [
+        ("document for 2024-02-10 to 2024-03-31",),
+        ("document for 2024-04-01 to 2024-04-19",),
+        (),
+    ]
 
 
 def test_a_parents_documents_cover_its_subaccounts():
@@ -465,8 +498,13 @@ def test_a_parents_documents_cover_its_subaccounts():
 2024-01-01 open Assets:Brokerage:VTI
   fava-uptodate-indication: TRUE
 """
-    found = periods(ledger + document("2024-01-01 - 2024-02-28", account="Assets:Brokerage"))
-    assert "data for 2024-02-29 to 2024-03-31" in found["Assets:Brokerage:VTI"]["2024-Q1"].missing
+    found = periods(
+        ledger + document("2024-01-01 - 2024-02-28", account="Assets:Brokerage"),
+        documents_since=None,
+    )
+    assert (
+        "document for 2024-02-29 to 2024-03-31" in found["Assets:Brokerage:VTI"]["2024-Q1"].missing
+    )
 
 
 def test_documents_without_a_period_are_ignored():
@@ -527,11 +565,12 @@ def test_a_period_in_a_file_name(name, period):
 
 def test_file_names_and_metadata_cover_periods():
     found = checking(
-        BALANCES + document(None, name="/2024-Q1.statement.pdf") + document("2024-04 - 2024-05")
+        BALANCES + document(None, name="/2024-Q1.statement.pdf") + document("2024-04 - 2024-05"),
+        documents_since=None,
     )
     assert found["2024-Q1"].status is Status.COMPLETE
     assert found["2024-Q2"].status is Status.MISSING
-    assert found["2024-Q2"].missing == ("data for 2024-06-01 to 2024-06-30",)
+    assert found["2024-Q2"].missing == ("document for 2024-06-01 to 2024-06-30",)
 
 
 def test_unreadable_periods_are_reported_and_ignored():

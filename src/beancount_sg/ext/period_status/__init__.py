@@ -1,9 +1,11 @@
 """A Fava report of which periods of each tracked account are complete.
 
-Enable it in the ledger, optionally with the accounts that hold uncategorized
+Enable it in the ledger, optionally with the first day that documents are required
+for (default: each account's first), and the accounts that hold uncategorized
 postings (default: any account with an ``Uncategorized`` component):
 
     2020-01-01 custom "fava-extension" "beancount_sg.ext.period_status" "{
+      'documents_since': '2024-01-01',
       'uncategorized_accounts': ['Expenses:Unknown'],
     }"
 
@@ -17,6 +19,7 @@ whatever Fava's filters, but the time filter picks which periods are shown.
 from __future__ import annotations
 
 import datetime
+from dataclasses import dataclass
 from itertools import groupby
 
 from fava.application import url_for
@@ -37,18 +40,27 @@ from beancount_sg.period_status import (
     document_errors,
 )
 
-CONFIG_KEYS = {"uncategorized_accounts"}
+CONFIG_KEYS = {"documents_since", "uncategorized_accounts"}
 
 
-def uncategorized_accounts(config: object) -> list[str] | None:
-    """The accounts of uncategorized postings, from the extension's config.
+@dataclass(frozen=True)
+class Config:
+    """The extension's settings."""
+
+    # The accounts of uncategorized postings, if not those named so.
+    uncategorized_accounts: list[str] | None = None
+    # The first day that documents are required for, if not all.
+    documents_since: datetime.date | None = None
+
+
+def parse_config(config: object) -> Config:
+    """The extension's settings, from its config.
 
     Raises:
-        ValueError: if the config isn't a dict of known keys, or the accounts
-            aren't a list of names.
+        ValueError: if the config isn't a dict of known keys, or a setting is invalid.
     """
     if config is None:
-        return None
+        return Config()
     if not isinstance(config, dict) or config.keys() - CONFIG_KEYS:
         raise ValueError(f"config must be a dict with keys {sorted(CONFIG_KEYS)}; got {config!r}")
     accounts = config.get("uncategorized_accounts")
@@ -56,7 +68,15 @@ def uncategorized_accounts(config: object) -> list[str] | None:
         isinstance(accounts, list) and all(isinstance(account, str) for account in accounts)
     ):
         raise ValueError(f"uncategorized_accounts must be a list of accounts; got {accounts!r}")
-    return accounts
+    since = config.get("documents_since")
+    if since is not None:
+        try:
+            since = datetime.date.fromisoformat(since)
+        except (TypeError, ValueError) as error:
+            raise ValueError(
+                f"documents_since must be a date, e.g. '2024-01-01'; got {since!r}"
+            ) from error
+    return Config(accounts, since)
 
 
 def period_parser(ledger: FavaLedger) -> ParsePeriod:
@@ -83,13 +103,17 @@ class PeriodStatus(FavaExtensionBase):
         Accounts that weren't open in any of them are left out.
         """
         try:
-            uncategorized = uncategorized_accounts(self.config)
+            config = parse_config(self.config)
         except ValueError as error:
             raise FavaAPIError(f"beancount_sg.ext.period_status: {error}") from error
         shown = g.filtered.date_range
         found = []
         for account in account_periods(
-            self.ledger.all_entries, local_today(), period_parser(self.ledger), uncategorized
+            self.ledger.all_entries,
+            local_today(),
+            period_parser(self.ledger),
+            config.uncategorized_accounts,
+            config.documents_since,
         ):
             periods = tuple(
                 status

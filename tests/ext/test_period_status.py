@@ -1,10 +1,11 @@
+import datetime
 import html
 import re
 
 import pytest
 from fava.application import create_app
 
-from beancount_sg.ext.period_status import uncategorized_accounts
+from beancount_sg.ext.period_status import Config, parse_config
 
 EXTENSION = '2020-01-01 custom "fava-extension" "beancount_sg.ext.period_status"'
 LEDGER = """
@@ -30,7 +31,10 @@ option "title" "Test"
 """
 
 
-def page(tmp_path, config="", query="?time=2023", ledger=LEDGER):
+NO_DOCUMENTS = "\"{'documents_since': '2100-01-01'}\""
+
+
+def page(tmp_path, config=NO_DOCUMENTS, query="?time=2023", ledger=LEDGER):
     path = tmp_path / "main.beancount"
     path.write_text(f"{EXTENSION} {config}\n{ledger}")
     client = create_app([path], load=True).test_client()
@@ -73,7 +77,10 @@ def test_the_time_filter_only_picks_periods(tmp_path):
 
 
 def test_uncategorized_accounts_setting(tmp_path):
-    body = page(tmp_path, "\"{'uncategorized_accounts': ['Expenses:Unknown']}\"")
+    body = page(
+        tmp_path,
+        "\"{'documents_since': '2100-01-01', 'uncategorized_accounts': ['Expenses:Unknown']}\"",
+    )
     assert ("ps-review", "2023-Q2: review\n1 uncategorized transaction") in cells(
         body, "Assets:Checking"
     )
@@ -94,10 +101,24 @@ def test_unreadable_document_periods_are_shown(tmp_path):
     assert "document Assets:Checking: not a period" in page(tmp_path, ledger=LEDGER + document)
 
 
+def test_documents_are_required_by_default(tmp_path):
+    assert (
+        "ps-missing",
+        "2023-Q2: missing\nmissing document for 2023-04-01 to 2023-06-30",
+    ) in cells(page(tmp_path, config=""), "Assets:Checking")
+
+
 def test_config():
-    assert uncategorized_accounts(None) is None
-    assert uncategorized_accounts({}) is None
-    assert uncategorized_accounts({"uncategorized_accounts": ["Expenses:A"]}) == ["Expenses:A"]
-    for invalid in ("Expenses:A", {"uncategorized_accounts": "Expenses:A"}):
+    assert parse_config(None) == Config()
+    assert parse_config({}) == Config()
+    assert parse_config(
+        {"uncategorized_accounts": ["Expenses:A"], "documents_since": "2024-01-01"}
+    ) == Config(["Expenses:A"], datetime.date(2024, 1, 1))
+    for invalid in (
+        "Expenses:A",
+        {"uncategorized_accounts": "Expenses:A"},
+        {"documents_since": "2024"},
+        {"documents_since": 2024},
+    ):
         with pytest.raises(ValueError):
-            uncategorized_accounts(invalid)
+            parse_config(invalid)

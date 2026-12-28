@@ -27,6 +27,23 @@ option "operating_currency" "USD"
   Assets:Bank:OldSavings  8000.00 USD
   Equity:Opening-Balances
 
+; Statements, whose files are all the same stand-in
+2023-04-01 document Assets:Bank:Checking "periods-statement.txt"
+  period: "2023 - 2024"
+2023-05-21 document Assets:Bank:OldSavings "periods-statement.txt"
+  period: "2023-01 - 2023-05"
+2023-07-01 document Assets:Bank:Savings "periods-statement.txt"
+  period: "2023-05 - 2023-12"
+2024-10-01 document Assets:Bank:Savings "periods-statement.txt"
+  period: "2024-01 - 2024-09"
+  source: "plaid"
+2023-04-01 document Assets:Brokerage "periods-statement.txt"
+  period: "2023 - 2024"
+2023-07-18 document Liabilities:CreditCard "periods-statement.txt"
+  period: "2023-01-01 - 2023-07-17"
+2024-01-18 document Liabilities:CreditCard "periods-statement.txt"
+  period: "2023-10-18 - 2025-01-17"
+
 ; Checking: confirmed every quarter, with some transactions to review
 2023-02-01 * "Employer" "Payroll"
   Assets:Bank:Checking  4000.00 USD
