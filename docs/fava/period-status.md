@@ -18,7 +18,7 @@ A period is **complete** if it's balanced, covered, and clean:
 
 | | Means | From |
 | --- | --- | --- |
-| **Balanced** | Its closing balance is confirmed | `balance` directives |
+| **Balanced** | Every balance assertion in it passes, and so does one after it closes, in the next period | `balance` directives |
 | **Covered** | Its documents cover every day of it | `document` directives |
 | **Clean** | Nothing in it is marked as needing a fix: no `!` flags or uncategorized postings | transactions |
 
