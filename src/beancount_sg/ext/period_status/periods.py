@@ -78,10 +78,14 @@ REVIEW_FLAG = "!"
 # The Document metadata key for the period it covers.
 PERIOD_KEY = "period"
 
-# A period at the start of a file name: a range of dates, a quarter or a month.
+# A period at the start of a file name: a range of dates, a half-year, a quarter or a month.
 FILE_PERIOD = re.compile(
-    r"(\d{4}-\d{2}-\d{2} - \d{4}-\d{2}-\d{2}|\d{4}-(Q[1-4]|(0[1-9]|1[0-2])(?!-\d)))(?![0-9A-Za-z])"
+    r"(\d{4}-\d{2}-\d{2} - \d{4}-\d{2}-\d{2}"
+    r"|\d{4}-(H[12]|Q[1-4]|(0[1-9]|1[0-2])(?!-\d)))(?![0-9A-Za-z])"
 )
+
+# A half-year, which Fava's time filter doesn't have.
+HALF = re.compile(r"(\d{4})-H([12])")
 
 # Reads a period in Fava's time filter syntax, or raises a ValueError.
 ParsePeriod = Callable[[str], DateRange]
@@ -153,17 +157,31 @@ def is_feed(entry: Directive) -> bool:
 
 
 def document_period(document: Document) -> str | None:
-    """The period a document says it covers, in Fava's time filter syntax.
+    """The period a document says it covers, in Fava's time filter syntax or a half-year.
 
-    That's its ``period`` metadata, e.g. ``"2024-Q1"``, ``"2024-03"`` or
-    ``"2024-01-18 - 2024-02-17"``, or else the quarter, month or range of dates that
-    its file name starts with. A single date in a file name is the document's date,
-    and a year alone is too often something else, such as a tax form.
+    That's its ``period`` metadata, e.g. ``"2024-Q1"``, ``"2024-H1"``, ``"2024-03"`` or
+    ``"2024-01-18 - 2024-02-17"``, or else the half-year, quarter, month or range of
+    dates that its file name starts with. A single date in a file name is the document's
+    date, and a year alone is too often something else, such as a tax form.
     """
     if PERIOD_KEY in document.meta:
         return str(document.meta[PERIOD_KEY])
     match = FILE_PERIOD.match(os.path.basename(document.filename))
     return match[0] if match else None
+
+
+def without_halves(text: str) -> str:
+    """The period with any half-years as quarters, which Fava can read.
+
+    ``2024-H1`` is ``2024-Q1 - 2024-Q2``, and in a range, the first or last of those.
+    """
+    first, dash, last = text.partition(" - ")
+    first_half, last_half = HALF.fullmatch(first), HALF.fullmatch(last if dash else first)
+    if first_half:
+        first = f"{first_half[1]}-Q{2 * int(first_half[2]) - 1}"
+    if last_half:
+        dash, last = " - ", f"{last_half[1]}-Q{2 * int(last_half[2])}"
+    return f"{first}{dash}{last}"
 
 
 def covered_days(document: Document, parse_period: ParsePeriod) -> DateRange | None:
@@ -181,7 +199,10 @@ def covered_days(document: Document, parse_period: ParsePeriod) -> DateRange | N
     # Fava also reads periods relative to today, such as "month".
     if not text[:1].isdigit() and not text.startswith("FY"):
         raise ValueError(f"not a period: {text!r}")
-    return parse_period(text)
+    try:
+        return parse_period(without_halves(text))
+    except ValueError as error:
+        raise ValueError(f"not a period: {text!r}") from error
 
 
 def document_errors(entries: Iterable[Directive], parse_period: ParsePeriod) -> list[str]:

@@ -12,6 +12,7 @@ from beancount_sg.ext.period_status import period_parser
 from beancount_sg.ext.period_status.periods import (
     Status,
     account_periods,
+    covered_days,
     document_errors,
     document_period,
     format_days,
@@ -547,6 +548,7 @@ def test_feed_balances_are_unofficial():
     [
         ("2024-Q1.statement.pdf", "2024-Q1"),
         ("2024-Q1_statement.pdf", "2024-Q1"),
+        ("2024-H1.transactions.ofx", "2024-H1"),
         ("2024-03.statement.pdf", "2024-03"),
         ("2024-03-statement.pdf", "2024-03"),
         ("2024-01-18 - 2024-02-17.pdf", "2024-01-18 - 2024-02-17"),
@@ -554,6 +556,7 @@ def test_feed_balances_are_unofficial():
         ("2024.1099.pdf", None),
         ("2024-13.pdf", None),
         ("2024-Q1a.pdf", None),
+        ("2024-H3.pdf", None),
         ("statement 2024-Q1.pdf", None),
     ],
 )
@@ -575,16 +578,48 @@ def test_file_names_and_metadata_cover_periods():
     assert found["2024-Q2"].missing == ("document for 2024-06-01 - 2024-06-30",)
 
 
+@pytest.mark.parametrize(
+    "text, quarters",
+    [
+        ("2024-H1", "2024-Q1 - 2024-Q2"),
+        ("2024-H2", "2024-Q3 - 2024-Q4"),
+        ("2023-H2 - 2024-H1", "2023-Q3 - 2024-Q2"),
+        ("2024-H1 - 2024-08", "2024-Q1 - 2024-08"),
+        ("2024-02 - 2024-H1", "2024-02 - 2024-Q2"),
+    ],
+)
+def test_half_years_are_two_quarters(text, quarters):
+    [entry] = loader.load_string(document(text))[0]
+    assert covered_days(entry, PARSE) == PARSE(quarters)
+
+
+def test_a_half_years_file_covers_both_quarters():
+    found = checking(BALANCES + document(None, name="/2024-H1.transactions.ofx"), covered=False)
+    assert [status.status for status in found.values()] == [
+        Status.COMPLETE,
+        Status.COMPLETE,
+        Status.MISSING,
+    ]
+
+
 def test_unreadable_periods_are_reported_and_ignored():
     text = "".join(
         document(None, f"period: {value}")
-        for value in ("2024-01", '"month"', '"2024-Q7"', '"2024-02 - 2024-01"', '"2024-Q1"')
+        for value in (
+            "2024-01",
+            '"month"',
+            '"2024-Q7"',
+            '"2024-H3"',
+            '"2024-02 - 2024-01"',
+            '"2024-Q1"',
+        )
     )
     entries, _, _ = loader.load_string(HEADER + CHECKING + text)
     assert document_errors(entries, PARSE) == [
         '2024-04-01 document Assets:Checking: period must be quoted, e.g. "2024-Q1"; got 2023',
         "2024-04-01 document Assets:Checking: not a period: 'month'",
         "2024-04-01 document Assets:Checking: not a period: '2024-Q7'",
+        "2024-04-01 document Assets:Checking: not a period: '2024-H3'",
         "2024-04-01 document Assets:Checking: not a period: '2024-02 - 2024-01'",
     ]
     found = checking(BALANCES + document("month"))
