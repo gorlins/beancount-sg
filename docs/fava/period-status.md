@@ -14,13 +14,13 @@ reviewing. [Update Status](update-status.md) shows each account's latest balance
 A **period** is a calendar quarter. Everything about it is worked out from the ledger's directives:
 nothing is locked or stored, and a period's status changes with its entries.
 
-A period is **complete** if it's balanced, covered, and reviewed:
+A period is **complete** if it's balanced, covered, and clean:
 
 | | Means | From |
 | --- | --- | --- |
 | **Balanced** | Its closing balance is confirmed | `balance` directives |
 | **Covered** | Its documents cover every day of it | `document` directives |
-| **Reviewed** | None of its transactions are flagged `!` or uncategorized | transactions |
+| **Clean** | Nothing in it is marked as needing a fix: no `!` flags or uncategorized postings | transactions |
 
 Beancount can't tell whether a transaction is missing. A passing balance assertion is the evidence
 that none is, since the total would be wrong (unless the missing ones cancel out). Documents are
@@ -32,7 +32,7 @@ Each cell shows the first of these that applies:
 - **Red (✗), failing:** a balance assertion that checks the period fails, so the ledger is wrong.
 - **Light red (?), missing:** no balance assertion confirms the period, or part of it has no document.
   Nothing is known to be wrong, but there's something to add.
-- **Amber (!), needs review:** balanced and covered, but not reviewed.
+- **Amber (!), needs review:** balanced and covered, but not clean.
 - **Green (✓), complete.**
 
 A **dashed** cell of any color is [unofficial](#unofficial-periods): it relies on a feed such as
@@ -87,7 +87,7 @@ parent, since a row is what gets a single statement; give a subaccount with its 
 [its own row](#choosing-accounts).
 
 If you won't be adding older statements, set the first day that needs documents. Periods before it
-only need to be balanced and reviewed:
+only need to be balanced and clean:
 
 ```beancount
 2020-01-01 custom "fava-extension" "beancount_sg.ext.period_status" "{
@@ -110,9 +110,10 @@ Each document and balance assertion is either from a **statement** or from a **f
 A period is unofficial if feeds' documents cover days that statements don't. If no documents cover
 any of it, it's unofficial if only feeds' assertions balance it.
 
-### Reviewed
+### Clean
 
-A period needs review if any of the account's transactions in it:
+Clean means there's nothing obvious left to fix, not that someone has checked every transaction. A
+period isn't clean, and needs review, if any of the account's transactions in it:
 
 - is flagged `!`, or its posting to the account is
 - has a posting to an account with an `Uncategorized` component, e.g. `Expenses:Uncategorized`

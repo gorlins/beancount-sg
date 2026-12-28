@@ -119,7 +119,7 @@
     <li>Hover over a period for the reasons for its status, or click it for the account's
       transactions in it. Only periods that have ended are shown; Fava's time filter picks which,
       and its other filters have no effect.</li>
-    <li>A period is a calendar quarter. It's complete if it's balanced, covered and reviewed:
+    <li>A period is a calendar quarter. It's complete if it's balanced, covered, and clean:
       <ul>
         <li><em>Balanced:</em> every currency the account and its subaccounts hold at its end has a
           passing balance assertion dated in the next period, and no assertion checking a day in it
@@ -128,7 +128,7 @@
           of it, going by their <code>period: "2024-Q1"</code> metadata or a file name like
           <code>2024-Q1.statement.pdf</code>. The extension's <code>documents_since</code> setting,
           e.g. <code>'2024-01-01'</code>, exempts the days before it.</li>
-        <li><em>Reviewed:</em> no transactions are flagged <code>!</code>, or have postings to an
+        <li><em>Clean:</em> no transactions are flagged <code>!</code>, or have postings to an
           <code>Uncategorized</code> account (or those in the extension's
           <code>uncategorized_accounts</code> setting).</li>
       </ul></li>

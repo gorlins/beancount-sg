@@ -26,9 +26,9 @@ ledger's directives; nothing else is known about a period:
 - **Covered:** documents cover every day of it that the row was open. A row is an
   account that gets statements, so each period should have them. An optional date
   exempts the days before it, for older statements that won't be added.
-- **Reviewed:** none of its transactions are flagged ``!`` or have an uncategorized
+- **Clean:** none of its transactions are flagged ``!`` or have an uncategorized
   posting.
-- **Complete:** balanced, covered and reviewed.
+- **Complete:** balanced, covered, and clean.
 
 The balance before the period needn't be confirmed: if it isn't, that shows on the
 period before. An assertion after the next period doesn't count, or the latest
@@ -144,7 +144,7 @@ class Period:
 
 class Status(enum.Enum):
     COMPLETE = "complete"
-    REVIEW = "review"  # balanced and covered, but not reviewed
+    REVIEW = "review"  # balanced and covered, but not clean
     MISSING = "missing"  # no balance, or no document for part of it
     FAILING = "failing"  # a balance assertion fails
     NOT_OPEN = "not-open"
