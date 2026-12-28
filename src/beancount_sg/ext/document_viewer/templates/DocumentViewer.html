@@ -1,0 +1,102 @@
+{% set selected = extension.selected() %}
+{% set groups = extension.groups() %}
+<div id="document-viewer" class="fixed-fullsize-container">
+<style>
+  #document-viewer { display: grid; grid-template-columns: minmax(16rem, 1fr) 3fr; }
+  #document-viewer > nav, #dv-viewer { min-width: 0; overflow: auto; }
+  #document-viewer > nav { padding: 0.75rem; border-right: thin solid var(--sidebar-border); }
+  #dv-viewer { display: flex; flex-direction: column; }
+  .dv-tabs { display: flex; gap: 1rem; margin-bottom: 0.75rem; }
+  .dv-tabs [aria-current] { color: var(--text-color); font-weight: 500; }
+  #document-viewer details { min-width: 0; }
+  #document-viewer summary { overflow-wrap: anywhere; }
+  .dv-count { opacity: 0.6; }
+  #document-viewer ul { margin: 0; padding: 0; list-style: none; }
+  #document-viewer a[data-document] {
+    display: grid;
+    grid-template-columns: max-content 1fr auto;
+    gap: 0 0.6rem;
+    padding: 0.2rem 0.5rem;
+    color: var(--text-color);
+  }
+  #document-viewer a[data-document]:hover, #document-viewer a[data-document][aria-current] {
+    background: var(--table-header-background);
+  }
+  .dv-name { overflow-wrap: anywhere; }
+  .dv-period, .dv-account { opacity: 0.6; }
+  .dv-account { grid-column: 2 / -1; font-size: 0.9em; overflow-wrap: anywhere; }
+  .dv-title {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    padding: 0.75rem;
+    border-bottom: thin solid var(--sidebar-border);
+  }
+  .dv-title strong { overflow-wrap: anywhere; }
+  .dv-title .dv-links { display: flex; gap: 1rem; margin-left: auto; }
+  .dv-body { flex: 1; min-height: 0; overflow: auto; }
+  .dv-body > object, .dv-body > iframe, .dv-body > img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+  }
+  .dv-body > img { object-fit: contain; }
+  /* HTML documents assume a light page. */
+  .dv-body > iframe { background: #fff; color-scheme: light; }
+  .dv-body > p, .dv-body > pre { margin: 0; padding: 0.75rem; }
+  .dv-body > pre {
+    font-family: var(--font-family-editor);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .dv-body table { margin: 0; }
+  .dv-body td, .dv-body th { white-space: pre; }
+  .dv-body th { position: sticky; top: 0; }
+  .dv-body .num { text-align: right; }
+  /* Pygments' classes, in the colors of Fava's editor. */
+  .dv-body > pre .nt { color: var(--editor-account); }
+  .dv-body > pre .na { color: var(--editor-label-name); }
+  .dv-body > pre [class^="s"] { color: var(--editor-string); }
+  .dv-body > pre [class^="m"] { color: var(--editor-number); }
+  .dv-body > pre [class^="k"] { color: var(--editor-currencies); }
+  .dv-body > pre [class^="c"] { color: var(--editor-comment); }
+  @media (width <= 767px) {
+    #document-viewer { grid-template: 40% 60% / 100%; }
+    #document-viewer > nav { border-right: 0; border-bottom: thin solid var(--sidebar-border); }
+  }
+</style>
+<nav>
+  <div class="dv-tabs">
+    {% for by, title in extension.groupings.items() %}
+    <a href="{{ extension.url(selected, by=by, raw=extension.raw) }}" data-by="{{ by }}"
+      {{- ' aria-current' if by == extension.by }}>{{ title }}</a>
+    {% endfor %}
+  </div>
+  {% for group in groups %}
+  {% set current = selected and selected.id in group.items|map(attribute="id") %}
+  <details{{ ' open' if loop.first or current }}>
+    <summary>{{ group.title }} <span class="dv-count">{{ group.items|length }}</span></summary>
+    <ul>
+      {% for item in group.items %}
+      <li><a href="{{ extension.url(item) }}" data-show data-document="{{ item.id }}" title="{{ item.document.filename }}"
+        {{- ' aria-current' if selected and item.id == selected.id }}>
+        <span>{{ item.document.date }}</span>
+        <span class="dv-name">{{ item.name }}</span>
+        <span class="dv-period">{{ item.period or "" }}</span>
+        {% if extension.by != "account" %}
+        <span class="dv-account">{{ item.document.account }}</span>
+        {% endif %}
+      </a></li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% else %}
+  <p>No documents within Fava's filters. The ledger's <code>document</code> directives are listed
+    here, including those Beancount adds for files in its <code>documents</code> folders.</p>
+  {% endfor %}
+</nav>
+<section id="dv-viewer">
+{% include "DocumentViewerPreview.html" %}
+</section>
+</div>

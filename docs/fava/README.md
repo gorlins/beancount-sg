@@ -24,3 +24,4 @@ ledger.
 | [`beancount_sg.ext.year_end`](year-in-review.md) | Year in Review | Year-end dashboard of key metrics |
 | [`beancount_sg.ext.cash_flow`](cash-flow.md) | Cash Flow | Cash-flow statement by activity |
 | [`beancount_sg.ext.summary`](summary.md) | Financial Summary | Accounts, equity and bills for a non-technical reader, as a PDF too |
+| [`beancount_sg.ext.document_viewer`](document-viewer.md) | Document Viewer | Browse documents by account or year and read them in place |

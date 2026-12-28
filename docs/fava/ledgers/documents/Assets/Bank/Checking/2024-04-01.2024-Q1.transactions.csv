@@ -1,0 +1,16 @@
+Account: Everyday Checking ending 0042
+Period: 2024-01-01 to 2024-03-31
+
+Date,Description,Category,Amount,Balance
+2024-01-02,Opening deposit,Transfer,"2,500.00","2,500.00"
+2024-01-05,CORNER MARKET #12,Groceries,-64.18,"2,435.82"
+2024-01-12,"Example Employer, Inc.",Payroll,"1,850.00","4,285.82"
+2024-01-16,City Power & Light,Utilities,-92.40,"4,193.42"
+2024-01-26,"Example Employer, Inc.",Payroll,"1,850.00","6,043.42"
+2024-02-01,Maple Street Apartments,Rent,"-1,400.00","4,643.42"
+2024-02-09,"Example Employer, Inc.",Payroll,"1,850.00","6,493.42"
+2024-02-14,Bistro Example,Dining,-78.25,"6,415.17"
+2024-02-20,CORNER MARKET #12,Groceries,-51.07,"6,364.10"
+2024-03-01,Maple Street Apartments,Rent,"-1,400.00","4,964.10"
+2024-03-08,"Example Employer, Inc.",Payroll,"1,850.00","6,814.10"
+2024-03-19,Card payment,Transfer,-310.55,"6,503.55"

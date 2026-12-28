@@ -232,6 +232,16 @@ with their loans and equity, the bills marked with `bill` metadata, and closed a
 to download. The `bean-summary` command makes the same PDF without Fava.
 [Docs](docs/fava/summary.md)
 
+### `beancount_sg.ext.document_viewer`
+
+```beancount
+2020-01-01 custom "fava-extension" "beancount_sg.ext.document_viewer"
+```
+
+A "Document Viewer" to browse the ledger's documents by account or by year and read them in place:
+PDFs, images, CSV and TSV files as sortable tables, and JSON, YAML and XML indented and colored, with
+the raw text a click away. [Docs](docs/fava/document-viewer.md)
+
 ## Utilities
 
 ### `beancount_sg.builders`

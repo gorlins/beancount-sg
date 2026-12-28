@@ -97,12 +97,14 @@ dependencies = [
 [package.optional-dependencies]
 fava = [
     { name = "fava" },
+    { name = "pygments" },
     { name = "rapidfuzz" },
 ]
 
 [package.dev-dependencies]
 dev = [
     { name = "fava" },
+    { name = "pygments" },
     { name = "pytest" },
     { name = "rapidfuzz" },
     { name = "ruff" },
@@ -113,6 +115,7 @@ requires-dist = [
     { name = "autobean-refactor", specifier = ">=0.3" },
     { name = "beancount", specifier = ">=3" },
     { name = "fava", marker = "extra == 'fava'", specifier = ">=1.31" },
+    { name = "pygments", marker = "extra == 'fava'", specifier = ">=2.19" },
     { name = "python-slugify", specifier = ">=8" },
     { name = "rapidfuzz", marker = "extra == 'fava'", specifier = ">=3.14.6" },
     { name = "reportlab", specifier = ">=4" },
@@ -122,6 +125,7 @@ provides-extras = ["fava"]
 [package.metadata.requires-dev]
 dev = [
     { name = "fava", specifier = ">=1.31" },
+    { name = "pygments", specifier = ">=2.19" },
     { name = "pytest", specifier = ">=8" },
     { name = "rapidfuzz", specifier = ">=3.14.6" },
     { name = "ruff", specifier = ">=0.6" },

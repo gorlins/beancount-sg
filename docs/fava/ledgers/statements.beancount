@@ -1,0 +1,12 @@
+; Example ledger for the Document Viewer screenshot (see screenshots.py): made-up
+; documents of each type, in the folders of their accounts.
+option "title" "Statements"
+option "operating_currency" "USD"
+option "documents" "documents"
+
+2024-01-01 custom "fava-extension" "beancount_sg.ext.document_viewer"
+
+2024-01-01 open Assets:Bank:Checking USD
+2024-01-01 open Assets:Brokerage
+2024-01-01 open Liabilities:CreditCard USD
+2024-01-01 open Expenses:Home USD
