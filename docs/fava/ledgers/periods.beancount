@@ -3,8 +3,6 @@
 option "title" "Periods"
 option "operating_currency" "USD"
 
-plugin "beancount_sg.plugins.uptodate_subaccounts"
-
 2023-01-01 custom "fava-extension" "beancount_sg.ext.period_status"
 
 2023-01-01 open Equity:Opening-Balances

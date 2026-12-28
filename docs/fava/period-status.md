@@ -153,11 +153,8 @@ There's a row per account and a column per period, oldest to newest. A grid too 
 the latest period; scroll left for earlier ones. Hover over a cell for the reasons for its status,
 or click it for the account's transactions in that period.
 
-The dot by an account is Fava's own up-to-date indicator, for its latest entry: green for a passing
-balance check, red for a failing one, and yellow for anything else. A row with subaccounts shows the
-worst of those that are tracked themselves, e.g. through `uptodate_subaccounts`, and names them when
-you hover over it. Click a red or yellow dot to copy balance directives for today. Closed accounts
-have none.
+The dot by an account is Fava's own up-to-date indicator for it, as on its account page. As there, it
+doesn't include subaccounts.
 
 Only periods that have ended are shown. Statuses come from the whole ledger, whatever Fava's
 filters, but the time filter picks which periods are shown.

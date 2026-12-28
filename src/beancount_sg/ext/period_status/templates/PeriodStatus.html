@@ -53,6 +53,11 @@
 </style>
 
 {% set symbols = {"complete": "✓", "review": "!", "missing": "?", "failing": "✗", "not-open": ""} %}
+{% set indicators = {
+  "green": "The last entry is a passing balance check.",
+  "yellow": "The last entry is not a balance check.",
+  "red": "The last entry is a failing balance check.",
+} %}
 
 <h2>Period Status</h2>
 
@@ -61,7 +66,6 @@
 <p>No tracked accounts were open in a period that has ended, within the time filter; see "How to
   use" below.</p>
 {% else %}
-{% set indicators = extension.indicators() %}
 {% for error in extension.errors() %}
 <p class="ps-error">{{ error }}</p>
 {% endfor %}
@@ -95,14 +99,11 @@
   <tbody>
     {% for account in accounts %}
     <tr>
-      {% set indicator = indicators.get(account.account) %}
+      {% set indicator = ledger.accounts[account.account].uptodate_status %}
       <td>
         <a href="{{ url_for('account', name=account.account) }}">{{ account.account }}</a>
-        {%- if indicator and indicator.balances %}
-        <copyable-text class="status-indicator status-{{ indicator.color }}" data-clipboard-text="{{ indicator.balances }}"
-          title="{{ indicator.tooltip }}&#10;Click to copy balance directives for today."></copyable-text>
-        {%- elif indicator %}
-        <span class="status-indicator status-{{ indicator.color }}" title="{{ indicator.tooltip }}"></span>
+        {%- if indicator %}
+        <span class="status-indicator status-{{ indicator }}" title="{{ indicators[indicator] }}"></span>
         {%- endif %}
       </td>
       {% for status in account.periods %}
@@ -134,10 +135,6 @@
       named for their currency, e.g. <code>Assets:Wise:EUR</code>, share their parent's. Set
       <code>period-status</code> on an <code>open</code> to <code>TRUE</code> to give the account
       its own row, or <code>FALSE</code> not to.</li>
-    <li>The dot by an account is Fava's up-to-date indicator, for its latest entry: green for a
-      passing balance check, red for a failing one, and yellow for anything else. A row with
-      subaccounts shows the worst of theirs. Click a red or yellow one to copy balance directives
-      for today.</li>
     <li>Hover over a period for the reasons for its status, or click it for the account's
       transactions in it. Only periods that have ended are shown; Fava's time filter picks which,
       and its other filters have no effect.</li>
