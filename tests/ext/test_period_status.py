@@ -38,7 +38,7 @@ def page(tmp_path, config="", query="?time=2023", ledger=LEDGER):
 
 
 def cells(body, account):
-    """The classes and tooltip of each of an account's quarters."""
+    """The classes and tooltip of each of an account's periods."""
     [row] = re.findall(rf"<tr>(?:(?!</tr>).)*>{re.escape(account)}</a>.*?</tr>", body, re.DOTALL)
     found = re.findall(r'class="ps-cell ([^"]*)".*?title="([^"]*)"', row, re.DOTALL)
     return [(classes, html.unescape(tooltip)) for classes, tooltip in found]
@@ -48,8 +48,8 @@ def test_grid_is_newest_first(tmp_path):
     body = page(tmp_path)
     assert re.findall(r"<th>(Q\d)</th>", body) == ["Q4", "Q3", "Q2", "Q1"]
     assert cells(body, "Assets:Checking") == [
-        ("ps-incomplete", "2023-Q4: incomplete\nmissing USD balance on or after 2024-01-01"),
-        ("ps-incomplete", "2023-Q3: incomplete\nmissing USD balance on or after 2023-10-01"),
+        ("ps-missing", "2023-Q4: missing\nmissing USD balance on or after 2024-01-01"),
+        ("ps-missing", "2023-Q3: missing\nmissing USD balance on or after 2023-10-01"),
         ("ps-complete", "2023-Q2: complete"),
         (
             "ps-complete ps-unofficial",
@@ -61,11 +61,11 @@ def test_grid_is_newest_first(tmp_path):
     assert "Assets:Untracked</a>" not in body
 
 
-def test_quarters_link_to_the_accounts_transactions(tmp_path):
+def test_periods_link_to_the_accounts_transactions(tmp_path):
     assert "/test/account/Assets:Checking/?time=2023-Q2" in html.unescape(page(tmp_path))
 
 
-def test_the_time_filter_only_picks_quarters(tmp_path):
+def test_the_time_filter_only_picks_periods(tmp_path):
     body = page(tmp_path, query="?time=2023-Q2&account=Assets:Old")
     # Its closing balance is asserted after the filter's end.
     assert cells(body, "Assets:Checking") == [("ps-complete", "2023-Q2: complete")]
@@ -87,6 +87,11 @@ def test_without_tracked_accounts(tmp_path):
 
 def test_invalid_config_is_reported(tmp_path):
     assert "config must be a dict with keys" in page(tmp_path, "\"{'unknown': 1}\"")
+
+
+def test_unreadable_document_periods_are_shown(tmp_path):
+    document = '2023-04-01 document Assets:Checking "statement.pdf"\n  period: "Q1"\n'
+    assert "document Assets:Checking: not a period" in page(tmp_path, ledger=LEDGER + document)
 
 
 def test_config():

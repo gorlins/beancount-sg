@@ -174,8 +174,8 @@ oldest of the balance dates. [Docs](docs/fava/update-status.md)
 ```
 
 A "Period Status" grid by quarter of the accounts with Fava's `fava-uptodate-indication`, each with
-its subaccounts, showing which are complete, need review, or are missing data or a balance, and
-which are covered only by a feed such as Plaid. [Docs](docs/fava/period-status.md)
+its subaccounts, showing which are complete, need review, are missing a balance or data, or have a
+failing balance, and which rely on a feed such as Plaid. [Docs](docs/fava/period-status.md)
 
 ### `beancount_sg.ext.travel`
 
@@ -271,7 +271,7 @@ bean-summary ledger.beancount -o summary.pdf -d 2026-12-31
 ### `beancount_sg.period_status`
 
 The logic behind the Period Status report, independent of Fava: the accounts that get statements,
-with their subaccounts, and each one's status by quarter.
+with their subaccounts, and each one's status by period.
 
 ### `beancount_sg.batch_edit`
 

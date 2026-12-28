@@ -1,4 +1,4 @@
-"""A Fava report of which quarters of each tracked account are complete.
+"""A Fava report of which periods of each tracked account are complete.
 
 Enable it in the ledger, optionally with the accounts that hold uncategorized
 postings (default: any account with an ``Uncategorized`` component):
@@ -7,29 +7,34 @@ postings (default: any account with an ``Uncategorized`` component):
       'uncategorized_accounts': ['Expenses:Unknown'],
     }"
 
-The "Period Status" report is a grid by quarter, newest first, of the accounts with
+The "Period Status" report is a grid by period, newest first, of the accounts with
 Fava's ``fava-uptodate-indication`` metadata, each with its subaccounts; see
 `beancount_sg.period_status` for how rows are chosen and what each status means.
-Only quarters that have ended are shown. Statuses come from the whole ledger,
-whatever Fava's filters, but the time filter picks which quarters are shown.
+Only periods that have ended are shown. Statuses come from the whole ledger,
+whatever Fava's filters, but the time filter picks which periods are shown.
 """
 
 from __future__ import annotations
 
+import datetime
 from itertools import groupby
 
 from fava.application import url_for
 from fava.context import g
+from fava.core import FavaLedger
+from fava.core.filters import FilterError, TimeFilter
 from fava.ext import FavaExtensionBase
 from fava.helpers import FavaAPIError
 from fava.util.date import local_today
 
 from beancount_sg.period_status import (
+    AccountPeriod,
     AccountPeriods,
-    Quarter,
-    QuarterStatus,
+    ParsePeriod,
+    Period,
     Status,
     account_periods,
+    document_errors,
 )
 
 CONFIG_KEYS = {"uncategorized_accounts"}
@@ -54,13 +59,26 @@ def uncategorized_accounts(config: object) -> list[str] | None:
     return accounts
 
 
+def period_parser(ledger: FavaLedger) -> ParsePeriod:
+    """A reader of periods as in Fava's time filter, with the ledger's fiscal year."""
+
+    def parse(text: str) -> tuple[datetime.date, datetime.date]:
+        try:
+            days = TimeFilter(ledger.options, ledger.fava_options, text).date_range
+        except FilterError as error:
+            raise ValueError(f"not a period: {text!r}") from error
+        return days.begin, days.end
+
+    return parse
+
+
 class PeriodStatus(FavaExtensionBase):
-    """Fava report of which quarters of each tracked account are complete."""
+    """Fava report of which periods of each tracked account are complete."""
 
     report_title = "Period Status"
 
     def accounts(self) -> list[AccountPeriods]:
-        """The tracked accounts' quarters, newest first, that the time filter selects.
+        """The tracked accounts' periods, newest first, that the time filter selects.
 
         Accounts that weren't open in any of them are left out.
         """
@@ -70,30 +88,36 @@ class PeriodStatus(FavaExtensionBase):
             raise FavaAPIError(f"beancount_sg.ext.period_status: {error}") from error
         shown = g.filtered.date_range
         found = []
-        for account in account_periods(self.ledger.all_entries, local_today(), uncategorized):
-            quarters = tuple(
+        for account in account_periods(
+            self.ledger.all_entries, local_today(), period_parser(self.ledger), uncategorized
+        ):
+            periods = tuple(
                 status
-                for status in reversed(account.quarters)
+                for status in reversed(account.periods)
                 if shown is None
-                or (status.quarter.start < shown.end and status.quarter.end > shown.begin)
+                or (status.period.start < shown.end and status.period.end > shown.begin)
             )
-            if any(status.status is not Status.NOT_OPEN for status in quarters):
-                found.append(AccountPeriods(account.account, quarters))
+            if any(status.status is not Status.NOT_OPEN for status in periods):
+                found.append(AccountPeriods(account.account, periods))
         return found
 
-    @staticmethod
-    def years(accounts: list[AccountPeriods]) -> list[tuple[int, list[Quarter]]]:
-        """The grid's quarters, by year."""
-        quarters = [status.quarter for status in accounts[0].quarters]
-        return [(year, list(group)) for year, group in groupby(quarters, lambda q: q.year)]
+    def errors(self) -> list[str]:
+        """Documents with a period that can't be read."""
+        return document_errors(self.ledger.all_entries, period_parser(self.ledger))
 
     @staticmethod
-    def tooltip(status: QuarterStatus) -> str:
-        """The quarter's status and the reasons for it."""
-        title = f"{status.quarter}: {status.status.value}"
+    def years(accounts: list[AccountPeriods]) -> list[tuple[int, list[Period]]]:
+        """The grid's periods, by year."""
+        periods = [status.period for status in accounts[0].periods]
+        return [(year, list(group)) for year, group in groupby(periods, lambda period: period.year)]
+
+    @staticmethod
+    def tooltip(status: AccountPeriod) -> str:
+        """The period's status and the reasons for it."""
+        title = f"{status.period}: {status.status.value}"
         return "\n".join([title, *status.reasons])
 
     @staticmethod
-    def quarter_url(account: str, quarter: Quarter) -> str:
-        """The account's page, filtered to the quarter."""
-        return url_for("account", name=account, time=str(quarter))
+    def period_url(account: str, period: Period) -> str:
+        """The account's page, filtered to the period."""
+        return url_for("account", name=account, time=str(period))

@@ -1,19 +1,27 @@
 import datetime
+from types import SimpleNamespace
 
 import pytest
 from beancount import loader
+from beancount.core.data import Document
+from beancount.parser.options import OPTIONS_DEFAULTS
+from fava.core.fava_options import FavaOptions
 
+from beancount_sg.ext.period_status import period_parser
 from beancount_sg.period_status import (
     Days,
-    Quarter,
+    Period,
     Status,
     account_periods,
+    document_errors,
+    document_period,
     gaps,
     is_uncategorized,
     merged,
     row_accounts,
 )
 
+PARSE = period_parser(SimpleNamespace(options=OPTIONS_DEFAULTS, fava_options=FavaOptions()))
 TODAY = datetime.date(2024, 10, 15)
 
 HEADER = """
@@ -38,11 +46,11 @@ def day(text):
 
 
 def periods(ledger, today=TODAY, **kwargs):
-    """Each account's quarters, by name (as in Fava's time filter)."""
+    """Each account's periods, by name (as in Fava's time filter)."""
     entries, _, _ = loader.load_string(HEADER + ledger)
     return {
-        account.account: {str(status.quarter): status for status in account.quarters}
-        for account in account_periods(entries, today, **kwargs)
+        account.account: {str(status.period): status for status in account.periods}
+        for account in account_periods(entries, today, PARSE, **kwargs)
     }
 
 
@@ -50,25 +58,22 @@ def checking(ledger, **kwargs):
     return periods(CHECKING + ledger, **kwargs)["Assets:Checking"]
 
 
-def document(start, last, *meta, account="Assets:Checking", keys="period-{}"):
-    """A document directive covering the days from ``start`` to ``last``.
+def document(period, *meta, account="Assets:Checking", name="/statement.pdf"):
+    """A document directive covering the period.
 
     Its file doesn't exist: only the directive is read. That's a load error, which
     `periods` ignores.
     """
-    lines = [
-        f'{last} document {account} "/statement.pdf"',
-        f"{keys.format('start')}: {start}",
-        f"{keys.format('end')}: {last}",
-        *meta,
-    ]
+    lines = [f'2024-04-01 document {account} "{name}"', *meta]
+    if period:
+        lines.insert(1, f'period: "{period}"')
     return "\n  ".join(lines) + "\n"
 
 
-def test_quarters():
-    assert Quarter.of(day("2024-03-31")) == Quarter(2024, 1)
-    assert Quarter.of(day("2024-04-01")) == Quarter(2024, 2)
-    fourth = Quarter(2024, 4)
+def test_periods():
+    assert Period.of(day("2024-03-31")) == Period(2024, 1)
+    assert Period.of(day("2024-04-01")) == Period(2024, 2)
+    fourth = Period(2024, 4)
     assert (fourth.start, fourth.end) == (day("2024-10-01"), day("2025-01-01"))
     assert str(fourth.next) == "2025-Q1"
 
@@ -237,8 +242,8 @@ def test_a_transfer_within_a_row_is_one_transaction_to_review():
 def test_a_subaccounts_documents_cover_only_itself():
     found = periods(
         BROKERAGE
-        + document("2024-01-01", "2024-03-31", account="Assets:Broker:Cash")
-        + document("2024-01-01", "2024-01-31", account="Assets:Broker:VTI")
+        + document("2024-01-01 - 2024-03-31", account="Assets:Broker:Cash")
+        + document("2024-01-01 - 2024-01-31", account="Assets:Broker:VTI")
     )["Assets:Broker"]
     assert found["2024-Q1"].missing[0] == "data for 2024-02-01 to 2024-03-31"
 
@@ -256,34 +261,34 @@ def test_an_untracked_parents_balance_checks_its_currency_subaccounts():
     assert found["Assets:Wise"]["2024-Q1"].status is Status.COMPLETE
 
 
-def test_only_tracked_accounts_and_ended_quarters():
+def test_only_tracked_accounts_and_ended_periods():
     found = periods(CHECKING)
     assert list(found) == ["Assets:Checking"]
     assert list(found["Assets:Checking"]) == ["2024-Q1", "2024-Q2", "2024-Q3"]
-    # A quarter ends once its last day is over.
+    # A period ends once its last day is over.
     assert list(checking("", today=day("2024-09-30"))) == ["2024-Q1", "2024-Q2"]
     assert list(checking("", today=day("2024-10-01"))) == ["2024-Q1", "2024-Q2", "2024-Q3"]
 
 
-def test_no_quarters_yet():
+def test_no_periods_yet():
     assert periods(CHECKING, today=day("2024-02-01")) == {}
 
 
 @pytest.mark.parametrize(
     "date, status",
     [
-        ("2024-03-31", Status.INCOMPLETE),  # doesn't check March 31's transactions
+        ("2024-03-31", Status.MISSING),  # doesn't check March 31's transactions
         ("2024-04-01", Status.COMPLETE),
         ("2024-04-18", Status.COMPLETE),
         ("2024-06-30", Status.COMPLETE),
-        ("2024-07-01", Status.INCOMPLETE),  # the next quarter's closing balance
+        ("2024-07-01", Status.MISSING),  # the next period's closing balance
     ],
 )
-def test_the_closing_balance_is_checked_by_the_end_of_the_next_quarter(date, status):
-    quarter = checking(f"{date} balance Assets:Checking  100 USD")["2024-Q1"]
-    assert quarter.status is status
-    missing = ("USD balance on or after 2024-04-01",) if status is Status.INCOMPLETE else ()
-    assert quarter.missing == missing
+def test_the_closing_balance_is_checked_by_the_end_of_the_next_period(date, status):
+    period = checking(f"{date} balance Assets:Checking  100 USD")["2024-Q1"]
+    assert period.status is status
+    missing = ("USD balance on or after 2024-04-01",) if status is Status.MISSING else ()
+    assert period.missing == missing
 
 
 def test_failing_balances():
@@ -292,8 +297,8 @@ def test_failing_balances():
 2024-04-01 balance Assets:Checking  100 USD
 2024-08-01 balance Assets:Checking  70 USD
 """)
-    # One within the quarter counts, though a later one passes.
-    assert found["2024-Q1"].status is Status.INCOMPLETE
+    # One within the period counts, though a later one passes.
+    assert found["2024-Q1"].status is Status.FAILING
     assert found["2024-Q1"].failing == ("balance on 2024-02-01 fails by 10 USD",)
     # The only check of Q2's closing balance fails, in Q3.
     assert found["2024-Q2"].failing == ("balance on 2024-08-01 fails by 30 USD",)
@@ -302,13 +307,13 @@ def test_failing_balances():
     assert found["2024-Q3"].missing == ("USD balance on or after 2024-10-01",)
 
 
-def test_a_later_passing_balance_confirms_the_quarter():
+def test_a_later_passing_balance_confirms_the_period():
     found = checking("""
 2024-04-05 balance Assets:Checking  90 USD
 2024-05-05 balance Assets:Checking  100 USD
 """)
     assert found["2024-Q1"].status is Status.COMPLETE
-    assert found["2024-Q2"].status is Status.INCOMPLETE
+    assert found["2024-Q2"].status is Status.FAILING
 
 
 def test_every_currency_held_needs_a_balance():
@@ -357,13 +362,13 @@ def test_review():
 
 
 def test_missing_outranks_review():
-    quarter = checking("""
+    period = checking("""
 2024-02-02 ! "Flagged"
   Assets:Checking  -10 USD
   Expenses:Food
 """)["2024-Q1"]
-    assert quarter.status is Status.INCOMPLETE
-    assert quarter.reasons == [
+    assert period.status is Status.MISSING
+    assert period.reasons == [
         "missing USD balance on or after 2024-04-01",
         "1 transaction flagged !",
     ]
@@ -409,7 +414,7 @@ def test_not_open_before_the_open_and_after_the_close():
     assert found["2024-Q3"].status is Status.NOT_OPEN
 
 
-def test_closing_at_zero_confirms_the_quarter_before():
+def test_closing_at_zero_confirms_the_period_before():
     found = checking("""
 2024-04-05 * "Out"
   Assets:Checking  -100 USD
@@ -441,13 +446,12 @@ BALANCES = """
 """
 
 
-@pytest.mark.parametrize("keys", ["period-{}", "period_{}"])
-def test_gaps_between_documents_are_missing_data(keys):
+def test_gaps_between_documents_are_missing_data():
     found = checking(
         BALANCES
-        # The first document starts mid-quarter: earlier days are left to the balance.
-        + document("2024-02-15", "2024-04-14", keys=keys)
-        + document("2024-05-15", "2024-06-30", keys=keys)
+        # The first document starts mid-period: earlier days are left to the balance.
+        + document("2024-02-15 - 2024-04-14")
+        + document("2024-05-15 - 2024-06-30")
     )
     assert found["2024-Q1"].status is Status.COMPLETE
     assert found["2024-Q2"].missing == ("data for 2024-04-15 to 2024-05-14",)
@@ -461,7 +465,7 @@ def test_a_parents_documents_cover_its_subaccounts():
 2024-01-01 open Assets:Brokerage:VTI
   fava-uptodate-indication: TRUE
 """
-    found = periods(ledger + document("2024-01-01", "2024-02-28", account="Assets:Brokerage"))
+    found = periods(ledger + document("2024-01-01 - 2024-02-28", account="Assets:Brokerage"))
     assert "data for 2024-02-29 to 2024-03-31" in found["Assets:Brokerage:VTI"]["2024-Q1"].missing
 
 
@@ -474,9 +478,9 @@ def test_feed_documents_are_unofficial():
     feed = 'source: "plaid"'
     found = checking(
         BALANCES
-        + document("2024-01-01", "2024-09-30", feed)
-        + document("2024-01-01", "2024-03-31", 'source: "statement"')
-        + document("2024-04-01", "2024-04-30")
+        + document("2024-01-01 - 2024-09-30", feed)
+        + document("2024-01-01 - 2024-03-31", 'source: "statement"')
+        + document("2024-04-01 - 2024-04-30")
     )
     assert {status.status for status in found.values()} == {Status.COMPLETE}
     # Q2 has a statement for only part of it.
@@ -496,3 +500,59 @@ def test_feed_balances_are_unofficial():
 """)
     # Q2 has another balance too, and Q3's says it's from a statement.
     assert [status.unofficial for status in found.values()] == [True, False, False]
+
+
+@pytest.mark.parametrize(
+    "name, period",
+    [
+        ("2024-Q1.statement.pdf", "2024-Q1"),
+        ("2024-Q1_statement.pdf", "2024-Q1"),
+        ("2024-03.statement.pdf", "2024-03"),
+        ("2024-03-statement.pdf", "2024-03"),
+        ("2024-01-18 - 2024-02-17.pdf", "2024-01-18 - 2024-02-17"),
+        ("2024-03-31.statement.pdf", None),  # the document's date
+        ("2024.1099.pdf", None),
+        ("2024-13.pdf", None),
+        ("2024-Q1a.pdf", None),
+        ("statement 2024-Q1.pdf", None),
+    ],
+)
+def test_a_period_in_a_file_name(name, period):
+    path = f"/2023-Q4/{name}"
+    assert document_period(Document({}, TODAY, "Assets:A", path, None, None)) == period
+    # Metadata overrides it.
+    meta = {"period": "2024-Q2"}
+    assert document_period(Document(meta, TODAY, "Assets:A", path, None, None)) == "2024-Q2"
+
+
+def test_file_names_and_metadata_cover_periods():
+    found = checking(
+        BALANCES + document(None, name="/2024-Q1.statement.pdf") + document("2024-04 - 2024-05")
+    )
+    assert found["2024-Q1"].status is Status.COMPLETE
+    assert found["2024-Q2"].status is Status.MISSING
+    assert found["2024-Q2"].missing == ("data for 2024-06-01 to 2024-06-30",)
+
+
+def test_unreadable_periods_are_reported_and_ignored():
+    text = "".join(
+        document(None, f"period: {value}")
+        for value in ("2024-01", '"month"', '"2024-Q7"', '"2024-Q1"')
+    )
+    entries, _, _ = loader.load_string(HEADER + CHECKING + text)
+    assert document_errors(entries, PARSE) == [
+        '2024-04-01 document Assets:Checking: period must be quoted, e.g. "2024-Q1"; got 2023',
+        "2024-04-01 document Assets:Checking: not a period: 'month'",
+        "2024-04-01 document Assets:Checking: not a period: '2024-Q7'",
+    ]
+    found = checking(BALANCES + document("month"))
+    assert {status.status for status in found.values()} == {Status.COMPLETE}
+
+
+def test_an_unconfirmed_balance_shows_only_on_its_own_period():
+    found = checking("2024-10-01 balance Assets:Checking  100 USD")
+    assert [status.status for status in found.values()] == [
+        Status.MISSING,
+        Status.MISSING,
+        Status.COMPLETE,
+    ]

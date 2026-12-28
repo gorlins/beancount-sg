@@ -1,4 +1,4 @@
-"""Which quarters of each account are complete, from the ledger alone.
+"""Which periods of each account are complete, from the ledger alone.
 
 **Rows.** There's a row for each account that gets statements, not for every
 account. Accounts are tracked with Fava's ``fava-uptodate-indication`` metadata on
@@ -13,51 +13,49 @@ their ``open`` directive, as in the Update Status report, and:
   own, and ``FALSE`` doesn't. If it's ``FALSE`` on a tracked parent, e.g. a bank,
   its tracked subaccounts have their own rows.
 
-Each row has a status for each quarter:
+**Periods.** A calendar quarter, for now. Everything below follows from the
+ledger's directives; nothing else is known about a period:
 
-- ``COMPLETE``: its closing balance is confirmed, no data is missing, and
-  nothing in it needs review.
-- ``REVIEW``: complete, but with uncategorized postings or ``!`` flags.
-- ``INCOMPLETE``: data or a balance is missing, or a balance fails.
-- ``NOT_OPEN``: the account wasn't open.
+- **Balanced:** each currency that each of the row's accounts holds at the period's
+  end has a passing balance assertion dated in the *next* period (from its first day
+  to its last), on the account or on a parent in the row, and no assertion that
+  checks a day in the period fails. An assertion checks the total of everything
+  before its date, so this confirms the closing balance, and that nothing up to it
+  is missing except what cancels out. A row holding nothing needs any one
+  assertion, e.g. of zero; an account closed at zero needs none.
+- **Covered:** no gaps in its documents' periods, from the first day any of them
+  covers. Beancount can't tell whether transactions are missing, so this is only
+  checked for accounts with documents that say what period they cover.
+- **Reviewed:** none of its transactions are flagged ``!`` or have an uncategorized
+  posting.
+- **Complete:** balanced, covered and reviewed.
 
-**Balances.** A balance assertion checks the balance at the start of its day, so
-a quarter's closing balance is confirmed by a passing assertion from the day
-after the quarter ends until the end of the next quarter. Statements needn't end
-with the quarter: one closing on April 17 confirms everything up to then. Every
-currency that each of the row's accounts holds at the quarter's end needs one, on
-the account or on a parent in the row, which checks its subaccounts' total. An
-account closed at zero needs no assertion after its last transaction. A failing assertion makes the
-quarter it checks incomplete.
+The balance before the period needn't be confirmed: if it isn't, that shows on the
+period before. An assertion after the next period doesn't count, or the latest
+one would hide every missing statement before it.
 
-**Data.** Without more information, a confirmed balance is taken to mean that the
-data is there. A ledger can also record what its imported files cover, with
-``document`` directives that have ``period-start`` and ``period-end`` metadata
-(both inclusive; ``period_start`` and ``period_end`` work too), on the account or
-a parent (one on a subaccount covers only that):
+**Documents.** A document covers the period in its ``period`` metadata, or that its
+file is named for, e.g. ``2024-Q1.statement.pdf``; see `document_period`. Its date
+doesn't matter. It applies to its account and that account's subaccounts:
 
-    2024-03-31 document Assets:Bank:Checking "2024-03-31.statement.pdf"
-      period-start: 2024-03-01
-      period-end: 2024-03-31
-      source: "statement"
+    2024-04-01 document Assets:Bank:Checking "2024-Q1.statement.pdf"
+      period: "2024-Q1"
 
-From the first day an account's documents cover, days that none of them cover
-are missing data.
-
-**Unofficial quarters.** A document whose ``source`` is anything but
-``statement`` (the default), e.g. ``plaid``, is a feed rather than an official
-record, and so is a balance assertion with a ``source`` like that, or with
-``plaid_`` metadata, as beancount-yapp's importers add. A quarter is unofficial
-if statements don't cover all of it or, where no documents say, if only a feed's
-balance confirms it.
+**Unofficial.** A document or balance is from a statement unless its ``source``
+metadata is something other than ``statement``, e.g. ``plaid``, or, without a
+``source``, it has ``plaid_`` metadata, as beancount-yapp's importers add. Those are
+from a feed. A period is unofficial if statements alone don't cover all that its
+documents do or, without documents, if only feeds' assertions balance it.
 """
 
 from __future__ import annotations
 
 import datetime
 import enum
+import os
+import re
 from collections import defaultdict
-from collections.abc import Collection, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import dataclass, field
 from decimal import Decimal
 
@@ -81,6 +79,18 @@ FEED_META_PREFIX = "plaid_"
 
 REVIEW_FLAG = "!"
 
+# The Document metadata key for the period it covers.
+PERIOD_KEY = "period"
+
+# A period at the start of a file name: a range of dates, a quarter or a month.
+FILE_PERIOD = re.compile(
+    r"(\d{4}-\d{2}-\d{2} - \d{4}-\d{2}-\d{2}|\d{4}-(Q[1-4]|(0[1-9]|1[0-2])(?!-\d)))(?![0-9A-Za-z])"
+)
+
+# Reads a period in Fava's time filter syntax, as its first day and the day after
+# its last, or raises a ValueError.
+ParsePeriod = Callable[[str], tuple[datetime.date, datetime.date]]
+
 ONE_DAY = datetime.timedelta(days=1)
 
 
@@ -97,14 +107,18 @@ class Days:
 
 
 @dataclass(frozen=True, order=True)
-class Quarter:
-    """A calendar quarter, with ``number`` from 1 to 4."""
+class Period:
+    """A calendar quarter, with ``number`` from 1 to 4.
+
+    The rest of the module only relies on ``of``, ``start``, ``end``, ``next``,
+    order, and ``str`` in Fava's time filter syntax, whatever the period's length.
+    """
 
     year: int
     number: int
 
     @classmethod
-    def of(cls, date: datetime.date) -> Quarter:
+    def of(cls, date: datetime.date) -> Period:
         return cls(date.year, (date.month + 2) // 3)
 
     @property
@@ -113,14 +127,14 @@ class Quarter:
 
     @property
     def end(self) -> datetime.date:
-        """The first day after the quarter."""
+        """The first day after the period."""
         return self.next.start
 
     @property
-    def next(self) -> Quarter:
+    def next(self) -> Period:
         if self.number == 4:
-            return Quarter(self.year + 1, 1)
-        return Quarter(self.year, self.number + 1)
+            return Period(self.year + 1, 1)
+        return Period(self.year, self.number + 1)
 
     def __str__(self) -> str:
         """As in Fava's time filter, e.g. ``2024-Q1``."""
@@ -129,20 +143,21 @@ class Quarter:
 
 class Status(enum.Enum):
     COMPLETE = "complete"
-    REVIEW = "review"
-    INCOMPLETE = "incomplete"
+    REVIEW = "review"  # balanced and covered, but not reviewed
+    MISSING = "missing"  # no balance, or a gap between documents
+    FAILING = "failing"  # a balance assertion fails
     NOT_OPEN = "not-open"
 
 
 @dataclass(frozen=True)
-class QuarterStatus:
-    """An account's status in a quarter, and why."""
+class AccountPeriod:
+    """An account's status in a period, and why."""
 
-    quarter: Quarter
+    period: Period
     status: Status
-    # Covered or confirmed only by a feed, for at least part of the quarter.
+    # Covered or confirmed only by a feed, for at least part of the period.
     unofficial: bool = False
-    # What a new download would fix.
+    # Balances and data the ledger lacks.
     missing: tuple[str, ...] = ()
     # Balance assertions that fail.
     failing: tuple[str, ...] = ()
@@ -151,11 +166,11 @@ class QuarterStatus:
 
     @property
     def reasons(self) -> list[str]:
-        """Why the quarter isn't complete and official, worst first."""
+        """Why the period isn't complete and official, worst first."""
         unofficial = ["unofficial: no statement covers all of it"] if self.unofficial else []
         return [
-            *(f"missing {item}" for item in self.missing),
             *self.failing,
+            *(f"missing {item}" for item in self.missing),
             *self.review,
             *unofficial,
         ]
@@ -163,10 +178,10 @@ class QuarterStatus:
 
 @dataclass(frozen=True)
 class AccountPeriods:
-    """A row's account, with its status in each quarter, oldest first."""
+    """A row's account, with its status in each period, oldest first."""
 
     account: str
-    quarters: tuple[QuarterStatus, ...]
+    periods: tuple[AccountPeriod, ...]
 
 
 def is_feed(entry: Directive) -> bool:
@@ -177,15 +192,48 @@ def is_feed(entry: Directive) -> bool:
     return any(key.startswith(FEED_META_PREFIX) for key in entry.meta)
 
 
-def covered_days(document: Document) -> Days | None:
-    """The days a document says it covers, if it does."""
-    start, last = (
-        document.meta.get(f"period-{end}", document.meta.get(f"period_{end}"))
-        for end in ("start", "end")
-    )
-    if not isinstance(start, datetime.date) or not isinstance(last, datetime.date) or last < start:
+def document_period(document: Document) -> str | None:
+    """The period a document says it covers, in Fava's time filter syntax.
+
+    That's its ``period`` metadata, e.g. ``"2024-Q1"``, ``"2024-03"`` or
+    ``"2024-01-18 - 2024-02-17"``, or else the quarter, month or range of dates that
+    its file name starts with. A single date in a file name is the document's date,
+    and a year alone is too often something else, such as a tax form.
+    """
+    if PERIOD_KEY in document.meta:
+        return str(document.meta[PERIOD_KEY])
+    match = FILE_PERIOD.match(os.path.basename(document.filename))
+    return match[0] if match else None
+
+
+def covered_days(document: Document, parse_period: ParsePeriod) -> Days | None:
+    """The days a document says it covers, or None if it doesn't say.
+
+    Raises:
+        ValueError: if its ``period`` metadata isn't a period. Metadata must be
+            quoted: Beancount reads an unquoted ``2024-01`` as a subtraction.
+    """
+    text = document_period(document)
+    if text is None:
         return None
-    return Days(start, last + ONE_DAY)
+    if PERIOD_KEY in document.meta and not isinstance(document.meta[PERIOD_KEY], str):
+        raise ValueError(f'period must be quoted, e.g. "2024-Q1"; got {text}')
+    # Fava also reads periods relative to today, such as "month".
+    if not text[:1].isdigit() and not text.startswith("FY"):
+        raise ValueError(f"not a period: {text!r}")
+    return Days(*parse_period(text))
+
+
+def document_errors(entries: Iterable[Directive], parse_period: ParsePeriod) -> list[str]:
+    """What's wrong with the ``period`` metadata of documents, which are then ignored."""
+    errors = []
+    for entry in entries:
+        if isinstance(entry, Document) and PERIOD_KEY in entry.meta:
+            try:
+                covered_days(entry, parse_period)
+            except ValueError as error:
+                errors.append(f"{entry.date} document {entry.account}: {error}")
+    return errors
 
 
 def gaps(days: Days, covered: Iterable[Days]) -> list[Days]:
@@ -235,7 +283,7 @@ class _Member:
 
     opened: datetime.date
     closed: datetime.date | None = None
-    # Its balance in each currency, at the end of the quarter reached so far.
+    # Its balance in each currency, at the end of the period reached so far.
     held: dict[str, Decimal] = field(default_factory=lambda: defaultdict(Decimal))
     # Whether it was closed with nothing left in it.
     closed_at_zero: bool = False
@@ -255,29 +303,29 @@ class _Row:
         # The days documents cover, with their account and whether they're from a feed.
         self.documents: list[tuple[str, Days, bool]] = []
         # Changes in each account's units by currency, uncategorized transactions and
-        # flagged ones, by quarter.
-        self.changes: dict[Quarter, dict[tuple[str, str], Decimal]] = defaultdict(
+        # flagged ones, by period.
+        self.changes: dict[Period, dict[tuple[str, str], Decimal]] = defaultdict(
             lambda: defaultdict(Decimal)
         )
-        self.uncategorized: dict[Quarter, int] = defaultdict(int)
-        self.flagged: dict[Quarter, int] = defaultdict(int)
+        self.uncategorized: dict[Period, int] = defaultdict(int)
+        self.flagged: dict[Period, int] = defaultdict(int)
 
     def add_transaction(
         self, entry: Transaction, uncategorized_accounts: Collection[str] | None
     ) -> None:
-        quarter = Quarter.of(entry.date)
+        period = Period.of(entry.date)
         own = [posting for posting in entry.postings if posting.account in self.members]
         for posting in own:
             key = (posting.account, posting.units.currency)
-            self.changes[quarter][key] += posting.units.number
+            self.changes[period][key] += posting.units.number
         self.last_transaction = max(entry.date, self.last_transaction or entry.date)
         if any(is_uncategorized(p.account, uncategorized_accounts) for p in entry.postings):
-            self.uncategorized[quarter] += 1
+            self.uncategorized[period] += 1
         if REVIEW_FLAG in (entry.flag, *(posting.flag for posting in own)):
-            self.flagged[quarter] += 1
+            self.flagged[period] += 1
 
-    def statuses(self, quarters: Iterable[Quarter]) -> tuple[QuarterStatus, ...]:
-        """The row's status in each of the consecutive quarters, from its first."""
+    def statuses(self, periods: Iterable[Period]) -> tuple[AccountPeriod, ...]:
+        """The row's status in each of the consecutive periods, from its first."""
         totals: dict[str, dict[str, Decimal]] = defaultdict(lambda: defaultdict(Decimal))
         for changes in self.changes.values():
             for (account, currency), number in changes.items():
@@ -286,25 +334,25 @@ class _Row:
             member.closed_at_zero = member.closed is not None and not any(totals[account].values())
 
         found = []
-        for quarter in quarters:
-            for (account, currency), number in self.changes.get(quarter, {}).items():
+        for period in periods:
+            for (account, currency), number in self.changes.get(period, {}).items():
                 self.members[account].held[currency] += number
-            found.append(self._status(quarter))
+            found.append(self._status(period))
         return tuple(found)
 
-    def _status(self, quarter: Quarter) -> QuarterStatus:
-        if self.opened >= quarter.end or (
-            self.closed is not None and self.closed <= quarter.start and quarter not in self.changes
+    def _status(self, period: Period) -> AccountPeriod:
+        if self.opened >= period.end or (
+            self.closed is not None and self.closed <= period.start and period not in self.changes
         ):
-            return QuarterStatus(quarter, Status.NOT_OPEN)
+            return AccountPeriod(period, Status.NOT_OPEN)
 
-        missing, unofficial = self._coverage(quarter)
+        missing, unofficial = self._coverage(period)
         failing = [
             entry
             for entry in self.assertions
-            if entry.diff_amount and quarter.start < entry.date <= quarter.end
+            if entry.diff_amount and period.start < entry.date <= period.end
         ]
-        unconfirmed, failed, feed = self._closing_balance(quarter)
+        unconfirmed, failed, feed = self._closing_balance(period)
         if unconfirmed is not None:
             missing.append(unconfirmed)
         failing += [entry for entry in failed if entry not in failing]
@@ -312,19 +360,21 @@ class _Row:
             unofficial = feed
 
         review = []
-        if count := self.uncategorized.get(quarter):
+        if count := self.uncategorized.get(period):
             review.append(f"{count} uncategorized transaction{'s' if count > 1 else ''}")
-        if count := self.flagged.get(quarter):
+        if count := self.flagged.get(period):
             review.append(f"{count} transaction{'s' if count > 1 else ''} flagged {REVIEW_FLAG}")
 
-        if missing or failing:
-            status = Status.INCOMPLETE
+        if failing:
+            status = Status.FAILING
+        elif missing:
+            status = Status.MISSING
         elif review:
             status = Status.REVIEW
         else:
             status = Status.COMPLETE
-        return QuarterStatus(
-            quarter,
+        return AccountPeriod(
+            period,
             status,
             unofficial,
             tuple(missing),
@@ -351,23 +401,23 @@ class _Row:
             return currency
         return f"{currency} in {subaccount}"
 
-    def _coverage(self, quarter: Quarter) -> tuple[list[str], bool | None]:
+    def _coverage(self, period: Period) -> tuple[list[str], bool | None]:
         """What data the documents miss, and whether part of it is only from a feed.
 
-        The latter is None if the documents don't say anything about the quarter. An
+        The latter is None if the documents don't say anything about the period. An
         account goes by its own documents and its parents'.
         """
         missing: list[Days] = []
         unofficial = None
         for name, member in self.members.items():
-            if member.opened >= quarter.end or (member.closed and member.closed <= quarter.start):
+            if member.opened >= period.end or (member.closed and member.closed <= period.start):
                 continue
             documents = [
                 (covered, feed)
                 for account, covered, feed in self.documents
                 if is_within(name, account)
             ]
-            days = _open_days(quarter, member.opened, member.closed)
+            days = _open_days(period, member.opened, member.closed)
             first = min((covered.start for covered, _ in documents), default=None)
             if first is None or first >= days.end:
                 continue
@@ -378,22 +428,22 @@ class _Row:
             unofficial = bool(unofficial) or no_statement != absent
         return [f"data for {gap}" for gap in merged(missing)], unofficial
 
-    def _closing_balance(self, quarter: Quarter) -> tuple[str | None, list[Balance], bool]:
+    def _closing_balance(self, period: Period) -> tuple[str | None, list[Balance], bool]:
         """What balance is missing, which fail, and whether only a feed confirms one."""
-        # An account closed at zero by the end of the next quarter needs no assertion.
+        # An account closed at zero by the end of the next period needs no assertion.
         unsettled = {
             name: member
             for name, member in self.members.items()
-            if not (member.closed_at_zero and member.closed < quarter.next.end)
+            if not (member.closed_at_zero and member.closed < period.next.end)
         }
         if not unsettled:
             return None, [], False
 
-        first = quarter.end
-        if self.closed is not None and self.closed < quarter.end and self.last_transaction:
+        first = period.end
+        if self.closed is not None and self.closed < period.end and self.last_transaction:
             # Nothing can follow the last transaction of a closed account.
             first = min(first, self.last_transaction + ONE_DAY)
-        asserted = [entry for entry in self.assertions if first <= entry.date < quarter.next.end]
+        asserted = [entry for entry in self.assertions if first <= entry.date < period.next.end]
 
         # Accounts holding nothing need any one balance, e.g. of zero.
         needed = {
@@ -427,13 +477,13 @@ class _Row:
         return None, failed, feed
 
 
-def _open_days(quarter: Quarter, opened: datetime.date, closed: datetime.date | None) -> Days:
-    """The part of the quarter an account was open.
+def _open_days(period: Period, opened: datetime.date, closed: datetime.date | None) -> Days:
+    """The part of the period an account was open.
 
-    One closed on the quarter's first day was open for that day.
+    One closed on the period's first day was open for that day.
     """
-    end = min(quarter.end, max(closed or quarter.end, quarter.start + ONE_DAY))
-    return Days(max(quarter.start, opened), end)
+    end = min(period.end, max(closed or period.end, period.start + ONE_DAY))
+    return Days(max(period.start, opened), end)
 
 
 def row_accounts(entries: Iterable[Directive]) -> dict[str, str]:
@@ -487,16 +537,18 @@ def _parents(account: str) -> Iterator[str]:
 def account_periods(
     entries: Iterable[Directive],
     today: datetime.date,
+    parse_period: ParsePeriod,
     uncategorized_accounts: Collection[str] | None = None,
 ) -> list[AccountPeriods]:
-    """Each row's status in each quarter that ended by ``today``, by account name.
+    """Each row's status in each period that ended by ``today``, by account name.
 
-    Every row has the same quarters, from the one in which the first account was
-    opened. Closed accounts are included. Accounts opened since the last quarter
-    ended aren't.
+    Every row has the same periods, from the one in which the first account was
+    opened. Closed accounts are included. Accounts opened since the last period
+    ended aren't. Documents whose period can't be read are ignored; see
+    `document_errors`.
     """
     entries = list(entries)
-    current = Quarter.of(today)
+    current = Period.of(today)
     row_names = row_accounts(entries)
     closes = {entry.account: entry.date for entry in entries if isinstance(entry, Close)}
     members: dict[str, dict[str, _Member]] = defaultdict(dict)
@@ -511,7 +563,11 @@ def account_periods(
             for name in {row_names.get(posting.account) for posting in entry.postings} - {None}:
                 rows[name].add_transaction(entry, uncategorized_accounts)
         elif isinstance(entry, Document):
-            if days := covered_days(entry):
+            try:
+                days = covered_days(entry, parse_period)
+            except ValueError:
+                continue
+            if days:
                 for name, row in rows.items():
                     if entry.account in row.members or is_within(name, entry.account):
                         row.documents.append((entry.account, days, is_feed(entry)))
@@ -524,9 +580,9 @@ def account_periods(
     rows = {name: row for name, row in rows.items() if row.opened < current.start}
     if not rows:
         return []
-    quarters = []
-    quarter = Quarter.of(min(row.opened for row in rows.values()))
-    while quarter < current:
-        quarters.append(quarter)
-        quarter = quarter.next
-    return [AccountPeriods(name, row.statuses(quarters)) for name, row in sorted(rows.items())]
+    periods = []
+    period = Period.of(min(row.opened for row in rows.values()))
+    while period < current:
+        periods.append(period)
+        period = period.next
+    return [AccountPeriods(name, row.statuses(periods)) for name, row in sorted(rows.items())]
