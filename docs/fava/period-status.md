@@ -153,5 +153,8 @@ There's a row per account and a column per period, oldest to newest. A grid too 
 the latest period; scroll left for earlier ones. Hover over a cell for the reasons for its status,
 or click it for the account's transactions in that period.
 
+The dot by an account is Fava's own up-to-date indicator for it, as on its account page. As there, it
+doesn't include subaccounts.
+
 Only periods that have ended are shown. Statuses come from the whole ledger, whatever Fava's
 filters, but the time filter picks which periods are shown.

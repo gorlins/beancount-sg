@@ -70,6 +70,15 @@ def test_grid_is_oldest_to_newest(tmp_path):
     assert "Assets:Untracked</a>" not in body
 
 
+def test_accounts_have_favas_indicator(tmp_path):
+    [cell] = re.findall(r">Assets:Checking</a>(.*?)</td>", page(tmp_path), re.DOTALL)
+    assert 'class="status-indicator status-green"' in cell
+    later = '2023-12-01 * "Later"\n  Assets:Checking  -1 USD\n  Expenses:Unknown\n'
+    body = page(tmp_path, ledger=LEDGER + later)
+    [cell] = re.findall(r">Assets:Checking</a>(.*?)</td>", body, re.DOTALL)
+    assert 'class="status-indicator status-yellow"' in cell
+
+
 def test_periods_link_to_the_accounts_transactions(tmp_path):
     assert "/test/account/Assets:Checking/?time=2023-Q2" in html.unescape(page(tmp_path))
 

@@ -17,6 +17,7 @@
     text-align: left;
     white-space: nowrap;
   }
+  .ps-grid .status-indicator { margin-left: 0.75rem; }
   .ps-grid td { padding: 0; }
   .ps-grid tbody td, .ps-grid tbody tr { background: var(--background); }
   .ps-cell {
@@ -52,6 +53,11 @@
 </style>
 
 {% set symbols = {"complete": "✓", "review": "!", "missing": "?", "failing": "✗", "not-open": ""} %}
+{% set indicators = {
+  "green": "The last entry is a passing balance check.",
+  "yellow": "The last entry is not a balance check.",
+  "red": "The last entry is a failing balance check.",
+} %}
 
 <h2>Period Status</h2>
 
@@ -93,7 +99,13 @@
   <tbody>
     {% for account in accounts %}
     <tr>
-      <td><a href="{{ url_for('account', name=account.account) }}">{{ account.account }}</a></td>
+      {% set indicator = ledger.accounts[account.account].uptodate_status %}
+      <td>
+        <a href="{{ url_for('account', name=account.account) }}">{{ account.account }}</a>
+        {%- if indicator %}
+        <span class="status-indicator status-{{ indicator }}" title="{{ indicators[indicator] }}"></span>
+        {%- endif %}
+      </td>
       {% for status in account.periods %}
       {% set kind = status.status.value %}
       <td>

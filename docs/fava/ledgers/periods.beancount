@@ -115,3 +115,7 @@ option "operating_currency" "USD"
 2024-09-18 balance Liabilities:CreditCard  -150.00 USD
 2024-10-18 balance Liabilities:CreditCard  -120.00 USD
 2025-01-18 balance Liabilities:CreditCard  -120.00 USD
+; Since the last assertion, so its up-to-date indicator is yellow
+2025-01-25 * "Market" "Groceries"
+  Liabilities:CreditCard  -60.00 USD
+  Expenses:Food
