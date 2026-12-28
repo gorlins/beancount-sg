@@ -51,12 +51,14 @@ def checking(ledger, **kwargs):
     return periods(CHECKING + ledger, **kwargs)["Assets:Checking"]
 
 
-def document(tmp_path, start, last, *meta, account="Assets:Checking", keys="period-{}"):
-    """A document directive covering the days from ``start`` to ``last``."""
-    path = tmp_path / "statement.txt"
-    path.touch()
+def document(start, last, *meta, account="Assets:Checking", keys="period-{}"):
+    """A document directive covering the days from ``start`` to ``last``.
+
+    Its file doesn't exist: only the directive is read. That's a load error, which
+    `periods` ignores.
+    """
     lines = [
-        f'{last} document {account} "{path}"',
+        f'{last} document {account} "/statement.pdf"',
         f"{keys.format('start')}: {start}",
         f"{keys.format('end')}: {last}",
         *meta,
@@ -233,11 +235,11 @@ def test_a_transfer_within_a_row_is_one_transaction_to_review():
     assert found["2024-Q1"].review == ("1 transaction flagged !",)
 
 
-def test_a_subaccounts_documents_cover_only_itself(tmp_path):
+def test_a_subaccounts_documents_cover_only_itself():
     found = periods(
         BROKERAGE
-        + document(tmp_path, "2024-01-01", "2024-03-31", account="Assets:Broker:Cash")
-        + document(tmp_path, "2024-01-01", "2024-01-31", account="Assets:Broker:VTI")
+        + document("2024-01-01", "2024-03-31", account="Assets:Broker:Cash")
+        + document("2024-01-01", "2024-01-31", account="Assets:Broker:VTI")
     )["Assets:Broker"]
     assert found["2024-Q1"].missing[0] == "data for 2024-02-01 to 2024-03-31"
 
@@ -442,12 +444,12 @@ BALANCES = """
 
 
 @pytest.mark.parametrize("keys", ["period-{}", "period_{}"])
-def test_gaps_between_documents_are_missing_data(tmp_path, keys):
+def test_gaps_between_documents_are_missing_data(keys):
     found = checking(
         BALANCES
         # The first document starts mid-quarter: earlier days are left to the balance.
-        + document(tmp_path, "2024-02-15", "2024-04-14", keys=keys)
-        + document(tmp_path, "2024-05-15", "2024-06-30", keys=keys)
+        + document("2024-02-15", "2024-04-14", keys=keys)
+        + document("2024-05-15", "2024-06-30", keys=keys)
     )
     assert found["2024-Q1"].status is Status.COMPLETE
     assert found["2024-Q2"].missing == ("data for 2024-04-15 to 2024-05-14",)
@@ -455,31 +457,28 @@ def test_gaps_between_documents_are_missing_data(tmp_path, keys):
     assert not any(status.unofficial for status in found.values())
 
 
-def test_a_parents_documents_cover_its_subaccounts(tmp_path):
+def test_a_parents_documents_cover_its_subaccounts():
     ledger = """
 2024-01-01 open Assets:Brokerage
 2024-01-01 open Assets:Brokerage:VTI
   fava-uptodate-indication: TRUE
 """
-    found = periods(
-        ledger + document(tmp_path, "2024-01-01", "2024-02-28", account="Assets:Brokerage")
-    )
+    found = periods(ledger + document("2024-01-01", "2024-02-28", account="Assets:Brokerage"))
     assert "data for 2024-02-29 to 2024-03-31" in found["Assets:Brokerage:VTI"]["2024-Q1"].missing
 
 
-def test_documents_without_a_period_are_ignored(tmp_path):
-    (tmp_path / "a.pdf").touch()
-    found = checking(BALANCES + f'2024-01-31 document Assets:Checking "{tmp_path / "a.pdf"}"')
+def test_documents_without_a_period_are_ignored():
+    found = checking(BALANCES + '2024-01-31 document Assets:Checking "/statement.pdf"')
     assert {status.status for status in found.values()} == {Status.COMPLETE}
 
 
-def test_feed_documents_are_unofficial(tmp_path):
+def test_feed_documents_are_unofficial():
     feed = 'source: "plaid"'
     found = checking(
         BALANCES
-        + document(tmp_path, "2024-01-01", "2024-09-30", feed)
-        + document(tmp_path, "2024-01-01", "2024-03-31", 'source: "statement"')
-        + document(tmp_path, "2024-04-01", "2024-04-30")
+        + document("2024-01-01", "2024-09-30", feed)
+        + document("2024-01-01", "2024-03-31", 'source: "statement"')
+        + document("2024-04-01", "2024-04-30")
     )
     assert {status.status for status in found.values()} == {Status.COMPLETE}
     # Q2 has a statement for only part of it.
