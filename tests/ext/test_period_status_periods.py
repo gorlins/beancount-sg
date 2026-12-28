@@ -6,15 +6,15 @@ from beancount import loader
 from beancount.core.data import Document
 from beancount.parser.options import OPTIONS_DEFAULTS
 from fava.core.fava_options import FavaOptions
+from fava.util.date import DateRange
 
 from beancount_sg.ext.period_status import period_parser
-from beancount_sg.period_status import (
-    Days,
-    Period,
+from beancount_sg.ext.period_status.periods import (
     Status,
     account_periods,
     document_errors,
     document_period,
+    format_days,
     gaps,
     is_uncategorized,
     row_accounts,
@@ -56,7 +56,7 @@ def periods(ledger, today=TODAY, covered=True, **kwargs):
             for account in set(row_accounts(entries).values())
         ]
     return {
-        account.account: {str(status.period): status for status in account.periods}
+        account.account: {format_days(status.period): status for status in account.periods}
         for account in account_periods(entries, today, PARSE, **kwargs)
     }
 
@@ -77,22 +77,14 @@ def document(period, *meta, account="Assets:Checking", name="/statement.pdf"):
     return "\n  ".join(lines) + "\n"
 
 
-def test_periods():
-    assert Period.of(day("2024-03-31")) == Period(2024, 1)
-    assert Period.of(day("2024-04-01")) == Period(2024, 2)
-    fourth = Period(2024, 4)
-    assert (fourth.start, fourth.end) == (day("2024-10-01"), day("2025-01-01"))
-    assert str(fourth.next) == "2025-Q1"
-
-
 @pytest.mark.parametrize("text", ["2024-Q1", "2024-01-18 - 2024-02-17", "2024-01-05"])
 def test_days_are_written_as_in_favas_time_filter(text):
-    assert str(Days(*PARSE(text))) == text
+    assert format_days(PARSE(text)) == text
 
 
 def test_gaps():
     def days(start, end):
-        return Days(datetime.date(2024, 1, start), datetime.date(2024, 1, end))
+        return DateRange(datetime.date(2024, 1, start), datetime.date(2024, 1, end))
 
     assert gaps(days(5, 20), []) == [days(5, 20)]
     assert gaps(days(5, 20), [days(1, 31)]) == []
@@ -432,6 +424,11 @@ def test_closing_at_zero_confirms_the_period_before():
     ]
 
 
+def test_closing_an_account_the_day_it_was_opened():
+    found = checking("2024-01-01 close Assets:Checking", covered=False)
+    assert "document for 2024-01-01" in found["2024-Q1"].missing
+
+
 def test_closing_with_a_balance_left():
     assert checking("2024-02-05 close Assets:Checking")["2024-Q1"].missing == (
         "USD balance on or after 2024-01-11",
@@ -581,13 +578,14 @@ def test_file_names_and_metadata_cover_periods():
 def test_unreadable_periods_are_reported_and_ignored():
     text = "".join(
         document(None, f"period: {value}")
-        for value in ("2024-01", '"month"', '"2024-Q7"', '"2024-Q1"')
+        for value in ("2024-01", '"month"', '"2024-Q7"', '"2024-02 - 2024-01"', '"2024-Q1"')
     )
     entries, _, _ = loader.load_string(HEADER + CHECKING + text)
     assert document_errors(entries, PARSE) == [
         '2024-04-01 document Assets:Checking: period must be quoted, e.g. "2024-Q1"; got 2023',
         "2024-04-01 document Assets:Checking: not a period: 'month'",
         "2024-04-01 document Assets:Checking: not a period: '2024-Q7'",
+        "2024-04-01 document Assets:Checking: not a period: '2024-02 - 2024-01'",
     ]
     found = checking(BALANCES + document("month"))
     assert {status.status for status in found.values()} == {Status.COMPLETE}

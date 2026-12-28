@@ -78,7 +78,7 @@
       <th>Account</th>
       {% for _, periods in extension.years(accounts) %}
       {% for period in periods %}
-      <th>Q{{ period.number }}</th>
+      <th>{{ period }}</th>
       {% endfor %}
       {% endfor %}
     </tr>

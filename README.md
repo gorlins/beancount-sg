@@ -268,11 +268,6 @@ bean-summary ledger.beancount                       # financial-summary-<today>.
 bean-summary ledger.beancount -o summary.pdf -d 2026-12-31
 ```
 
-### `beancount_sg.period_status`
-
-The logic behind the Period Status report, independent of Fava: the accounts that get statements,
-with their subaccounts, and each one's status by period.
-
 ### `beancount_sg.batch_edit`
 
 The editing logic behind the Batch Edit report, independent of Fava: plan payee and category

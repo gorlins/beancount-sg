@@ -112,7 +112,7 @@ dev = [
 requires-dist = [
     { name = "autobean-refactor", specifier = ">=0.3" },
     { name = "beancount", specifier = ">=3" },
-    { name = "fava", marker = "extra == 'fava'", specifier = ">=1.30" },
+    { name = "fava", marker = "extra == 'fava'", specifier = ">=1.31" },
     { name = "python-slugify", specifier = ">=8" },
     { name = "rapidfuzz", marker = "extra == 'fava'", specifier = ">=3.14.6" },
     { name = "reportlab", specifier = ">=4" },
@@ -121,7 +121,7 @@ provides-extras = ["fava"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "fava", specifier = ">=1.30" },
+    { name = "fava", specifier = ">=1.31" },
     { name = "pytest", specifier = ">=8" },
     { name = "rapidfuzz", specifier = ">=3.14.6" },
     { name = "ruff", specifier = ">=0.6" },

@@ -9,14 +9,13 @@ postings (default: any account with an ``Uncategorized`` component):
 
 The "Period Status" report is a grid by period, newest first, of the accounts with
 Fava's ``fava-uptodate-indication`` metadata, each with its subaccounts; see
-`beancount_sg.period_status` for how rows are chosen and what each status means.
+`beancount_sg.ext.period_status.periods` for how rows are chosen and what each status means.
 Only periods that have ended are shown. Statuses come from the whole ledger,
 whatever Fava's filters, but the time filter picks which periods are shown.
 """
 
 from __future__ import annotations
 
-import datetime
 from itertools import groupby
 
 from fava.application import url_for
@@ -25,16 +24,17 @@ from fava.core import FavaLedger
 from fava.core.filters import FilterError, TimeFilter
 from fava.ext import FavaExtensionBase
 from fava.helpers import FavaAPIError
-from fava.util.date import local_today
+from fava.util.date import DateRange, local_today
 
-from beancount_sg.period_status import (
+from .periods import (
+    PERIOD,
     AccountPeriod,
     AccountPeriods,
     ParsePeriod,
-    Period,
     Status,
     account_periods,
     document_errors,
+    format_days,
 )
 
 CONFIG_KEYS = {"uncategorized_accounts"}
@@ -62,12 +62,11 @@ def uncategorized_accounts(config: object) -> list[str] | None:
 def period_parser(ledger: FavaLedger) -> ParsePeriod:
     """A reader of periods as in Fava's time filter, with the ledger's fiscal year."""
 
-    def parse(text: str) -> tuple[datetime.date, datetime.date]:
+    def parse(text: str) -> DateRange:
         try:
-            days = TimeFilter(ledger.options, ledger.fava_options, text).date_range
+            return TimeFilter(ledger.options, ledger.fava_options, text).date_range
         except FilterError as error:
             raise ValueError(f"not a period: {text!r}") from error
-        return days.begin, days.end
 
     return parse
 
@@ -98,7 +97,7 @@ class PeriodStatus(FavaExtensionBase):
                 status
                 for status in reversed(account.periods)
                 if shown is None
-                or (status.period.start < shown.end and status.period.end > shown.begin)
+                or (status.period.begin < shown.end and status.period.end > shown.begin)
             )
             if any(status.status is not Status.NOT_OPEN for status in periods):
                 found.append(AccountPeriods(account.account, periods))
@@ -109,18 +108,21 @@ class PeriodStatus(FavaExtensionBase):
         return document_errors(self.ledger.all_entries, period_parser(self.ledger))
 
     @staticmethod
-    def years(accounts: list[AccountPeriods]) -> list[tuple[int, list[Period]]]:
-        """The grid's periods, by year."""
-        periods = [status.period for status in accounts[0].periods]
-        return [(year, list(group)) for year, group in groupby(periods, lambda period: period.year)]
+    def years(accounts: list[AccountPeriods]) -> list[tuple[int, list[str]]]:
+        """The names of the grid's periods within each year, e.g. ``Q1``, by year."""
+        starts = [status.period.begin for status in accounts[0].periods]
+        return [
+            (year, [PERIOD.format_date(start).removeprefix(f"{year}-") for start in group])
+            for year, group in groupby(starts, lambda start: start.year)
+        ]
 
     @staticmethod
     def tooltip(status: AccountPeriod) -> str:
         """The period's status and the reasons for it."""
-        title = f"{status.period}: {status.status.value}"
+        title = f"{format_days(status.period)}: {status.status.value}"
         return "\n".join([title, *status.reasons])
 
     @staticmethod
-    def period_url(account: str, period: Period) -> str:
+    def period_url(account: str, period: DateRange) -> str:
         """The account's page, filtered to the period."""
-        return url_for("account", name=account, time=str(period))
+        return url_for("account", name=account, time=format_days(period))

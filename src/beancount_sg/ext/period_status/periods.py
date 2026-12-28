@@ -60,6 +60,7 @@ from decimal import Decimal
 
 from beancount.core import account as account_lib
 from beancount.core.data import Balance, Close, Directive, Document, Open, Transaction
+from fava.util.date import ONE_DAY, DateRange, Interval, Quarter, dateranges
 
 from beancount_sg.plugins.uptodate_subaccounts import META_KEY as UPTODATE_KEY
 
@@ -82,62 +83,25 @@ FILE_PERIOD = re.compile(
     r"(\d{4}-\d{2}-\d{2} - \d{4}-\d{2}-\d{2}|\d{4}-(Q[1-4]|(0[1-9]|1[0-2])(?!-\d)))(?![0-9A-Za-z])"
 )
 
-# Reads a period in Fava's time filter syntax, as its first day and the day after
-# its last, or raises a ValueError.
-ParsePeriod = Callable[[str], tuple[datetime.date, datetime.date]]
+# Reads a period in Fava's time filter syntax, or raises a ValueError.
+ParsePeriod = Callable[[str], DateRange]
 
-ONE_DAY = datetime.timedelta(days=1)
-
-
-@dataclass(frozen=True, order=True)
-class Days:
-    """A range of days, from ``start`` up to but not including ``end``."""
-
-    start: datetime.date
-    end: datetime.date
-
-    def __str__(self) -> str:
-        """In Fava's time filter syntax, e.g. ``2024-Q1`` or ``2024-01-18 - 2024-02-17``."""
-        period = Period.of(self.start)
-        if self == Days(period.start, period.end):
-            return str(period)
-        last = self.end - ONE_DAY
-        return f"{self.start}" if last == self.start else f"{self.start} - {last}"
+# The length of a period, as Fava knows it.
+PERIOD: Interval = Quarter
 
 
-@dataclass(frozen=True, order=True)
-class Period:
-    """A calendar quarter, with ``number`` from 1 to 4.
+def format_days(days: DateRange) -> str:
+    """The days in Fava's time filter syntax: ``2024-Q1`` or ``2024-01-18 - 2024-02-17``."""
+    if days == period_of(days.begin):
+        return PERIOD.format_date(days.begin)
+    if days.begin == days.end_inclusive:
+        return f"{days.begin}"
+    return f"{days.begin} - {days.end_inclusive}"
 
-    The rest of the module only relies on ``of``, ``start``, ``end``, ``next``,
-    order, and ``str`` in Fava's time filter syntax, whatever the period's length.
-    """
 
-    year: int
-    number: int
-
-    @classmethod
-    def of(cls, date: datetime.date) -> Period:
-        return cls(date.year, (date.month + 2) // 3)
-
-    @property
-    def start(self) -> datetime.date:
-        return datetime.date(self.year, 3 * self.number - 2, 1)
-
-    @property
-    def end(self) -> datetime.date:
-        """The first day after the period."""
-        return self.next.start
-
-    @property
-    def next(self) -> Period:
-        if self.number == 4:
-            return Period(self.year + 1, 1)
-        return Period(self.year, self.number + 1)
-
-    def __str__(self) -> str:
-        """As in Fava's time filter, e.g. ``2024-Q1``."""
-        return f"{self.year}-Q{self.number}"
+def period_of(date: datetime.date) -> DateRange:
+    """The period the date is in."""
+    return DateRange(PERIOD.get_prev(date), PERIOD.get_next(date))
 
 
 class Status(enum.Enum):
@@ -152,7 +116,7 @@ class Status(enum.Enum):
 class AccountPeriod:
     """An account's status in a period, and why."""
 
-    period: Period
+    period: DateRange
     status: Status
     # Covered or confirmed only by a feed, for at least part of the period.
     unofficial: bool = False
@@ -202,7 +166,7 @@ def document_period(document: Document) -> str | None:
     return match[0] if match else None
 
 
-def covered_days(document: Document, parse_period: ParsePeriod) -> Days | None:
+def covered_days(document: Document, parse_period: ParsePeriod) -> DateRange | None:
     """The days a document says it covers, or None if it doesn't say.
 
     Raises:
@@ -217,7 +181,7 @@ def covered_days(document: Document, parse_period: ParsePeriod) -> Days | None:
     # Fava also reads periods relative to today, such as "month".
     if not text[:1].isdigit() and not text.startswith("FY"):
         raise ValueError(f"not a period: {text!r}")
-    return Days(*parse_period(text))
+    return parse_period(text)
 
 
 def document_errors(entries: Iterable[Directive], parse_period: ParsePeriod) -> list[str]:
@@ -232,18 +196,18 @@ def document_errors(entries: Iterable[Directive], parse_period: ParsePeriod) -> 
     return errors
 
 
-def gaps(days: Days, covered: Iterable[Days]) -> list[Days]:
+def gaps(days: DateRange, covered: Iterable[DateRange]) -> list[DateRange]:
     """The parts of ``days`` that none of the ``covered`` ranges include."""
     found = []
-    start = days.start
-    for part in sorted(covered):
-        if part.start >= days.end:
+    start = days.begin
+    for part in sorted(covered, key=lambda part: part.begin):
+        if part.begin >= days.end:
             break
-        if part.start > start:
-            found.append(Days(start, part.start))
+        if part.begin > start:
+            found.append(DateRange(start, part.begin))
         start = max(start, part.end)
     if start < days.end:
-        found.append(Days(start, days.end))
+        found.append(DateRange(start, days.end))
     return found
 
 
@@ -286,19 +250,19 @@ class _Row:
         self.last_transaction: datetime.date | None = None
         self.assertions: list[Balance] = []
         # The days documents cover, with whether they're from a feed.
-        self.documents: list[tuple[Days, bool]] = []
+        self.documents: list[tuple[DateRange, bool]] = []
         # Changes in each account's units by currency, uncategorized transactions and
-        # flagged ones, by period.
-        self.changes: dict[Period, dict[tuple[str, str], Decimal]] = defaultdict(
+        # flagged ones, by the first day of their period.
+        self.changes: dict[datetime.date, dict[tuple[str, str], Decimal]] = defaultdict(
             lambda: defaultdict(Decimal)
         )
-        self.uncategorized: dict[Period, int] = defaultdict(int)
-        self.flagged: dict[Period, int] = defaultdict(int)
+        self.uncategorized: dict[datetime.date, int] = defaultdict(int)
+        self.flagged: dict[datetime.date, int] = defaultdict(int)
 
     def add_transaction(
         self, entry: Transaction, uncategorized_accounts: Collection[str] | None
     ) -> None:
-        period = Period.of(entry.date)
+        period = PERIOD.get_prev(entry.date)
         own = [posting for posting in entry.postings if posting.account in self.members]
         for posting in own:
             key = (posting.account, posting.units.currency)
@@ -309,7 +273,7 @@ class _Row:
         if REVIEW_FLAG in (entry.flag, *(posting.flag for posting in own)):
             self.flagged[period] += 1
 
-    def statuses(self, periods: Iterable[Period]) -> tuple[AccountPeriod, ...]:
+    def statuses(self, periods: Iterable[DateRange]) -> tuple[AccountPeriod, ...]:
         """The row's status in each of the consecutive periods, from its first."""
         totals: dict[str, dict[str, Decimal]] = defaultdict(lambda: defaultdict(Decimal))
         for changes in self.changes.values():
@@ -320,14 +284,16 @@ class _Row:
 
         found = []
         for period in periods:
-            for (account, currency), number in self.changes.get(period, {}).items():
+            for (account, currency), number in self.changes.get(period.begin, {}).items():
                 self.members[account].held[currency] += number
             found.append(self._status(period))
         return tuple(found)
 
-    def _status(self, period: Period) -> AccountPeriod:
+    def _status(self, period: DateRange) -> AccountPeriod:
         if self.opened >= period.end or (
-            self.closed is not None and self.closed <= period.start and period not in self.changes
+            self.closed is not None
+            and self.closed <= period.begin
+            and period.begin not in self.changes
         ):
             return AccountPeriod(period, Status.NOT_OPEN)
 
@@ -335,7 +301,7 @@ class _Row:
         failing = [
             entry
             for entry in self.assertions
-            if entry.diff_amount and period.start < entry.date <= period.end
+            if entry.diff_amount and period.begin < entry.date <= period.end
         ]
         unconfirmed, failed, feed = self._closing_balance(period)
         if unconfirmed is not None:
@@ -345,9 +311,9 @@ class _Row:
             unofficial = feed
 
         review = []
-        if count := self.uncategorized.get(period):
+        if count := self.uncategorized.get(period.begin):
             review.append(f"{count} uncategorized transaction{'s' if count > 1 else ''}")
-        if count := self.flagged.get(period):
+        if count := self.flagged.get(period.begin):
             review.append(f"{count} transaction{'s' if count > 1 else ''} flagged {REVIEW_FLAG}")
 
         if failing:
@@ -386,7 +352,7 @@ class _Row:
             return currency
         return f"{currency} in {subaccount}"
 
-    def _coverage(self, days: Days) -> tuple[list[str], bool | None]:
+    def _coverage(self, days: DateRange) -> tuple[list[str], bool | None]:
         """What documents are missing, and whether part of it is only from a feed.
 
         The latter is None if no documents cover any of these days.
@@ -394,15 +360,16 @@ class _Row:
         missing = gaps(days, (covered for covered, _ in self.documents))
         no_statement = gaps(days, (covered for covered, feed in self.documents if not feed))
         unofficial = None if missing == [days] else no_statement != missing
-        return [f"document for {gap}" for gap in missing], unofficial
+        return [f"document for {format_days(gap)}" for gap in missing], unofficial
 
-    def _closing_balance(self, period: Period) -> tuple[str | None, list[Balance], bool]:
+    def _closing_balance(self, period: DateRange) -> tuple[str | None, list[Balance], bool]:
         """What balance is missing, which fail, and whether only a feed confirms one."""
+        next_end = PERIOD.get_next(period.end)
         # An account closed at zero by the end of the next period needs no assertion.
         unsettled = {
             name: member
             for name, member in self.members.items()
-            if not (member.closed_at_zero and member.closed < period.next.end)
+            if not (member.closed_at_zero and member.closed < next_end)
         }
         if not unsettled:
             return None, [], False
@@ -411,7 +378,7 @@ class _Row:
         if self.closed is not None and self.closed < period.end and self.last_transaction:
             # Nothing can follow the last transaction of a closed account.
             first = min(first, self.last_transaction + ONE_DAY)
-        asserted = [entry for entry in self.assertions if first <= entry.date < period.next.end]
+        asserted = [entry for entry in self.assertions if first <= entry.date < next_end]
 
         # Accounts holding nothing need any one balance, e.g. of zero.
         needed = {
@@ -445,13 +412,14 @@ class _Row:
         return None, failed, feed
 
 
-def _open_days(period: Period, opened: datetime.date, closed: datetime.date | None) -> Days:
+def _open_days(period: DateRange, opened: datetime.date, closed: datetime.date | None) -> DateRange:
     """The part of the period an account was open.
 
-    One closed on the period's first day was open for that day.
+    One closed the day it was opened, or on the period's first day, was open for that day.
     """
-    end = min(period.end, max(closed or period.end, period.start + ONE_DAY))
-    return Days(max(period.start, opened), end)
+    begin = max(period.begin, opened)
+    end = min(period.end, max(closed or period.end, begin + ONE_DAY))
+    return DateRange(begin, end)
 
 
 def row_accounts(entries: Iterable[Directive]) -> dict[str, str]:
@@ -516,7 +484,7 @@ def account_periods(
     `document_errors`.
     """
     entries = list(entries)
-    current = Period.of(today)
+    current = PERIOD.get_prev(today)
     row_names = row_accounts(entries)
     closes = {entry.account: entry.date for entry in entries if isinstance(entry, Close)}
     members: dict[str, dict[str, _Member]] = defaultdict(dict)
@@ -545,12 +513,9 @@ def account_periods(
             if name in rows:
                 rows[name].assertions.append(entry)
 
-    rows = {name: row for name, row in rows.items() if row.opened < current.start}
+    rows = {name: row for name, row in rows.items() if row.opened < current}
     if not rows:
         return []
-    periods = []
-    period = Period.of(min(row.opened for row in rows.values()))
-    while period < current:
-        periods.append(period)
-        period = period.next
+    opened = min(row.opened for row in rows.values())
+    periods = dateranges(opened, current, PERIOD, complete=True)
     return [AccountPeriods(name, row.statuses(periods)) for name, row in sorted(rows.items())]
