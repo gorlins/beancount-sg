@@ -31,6 +31,7 @@ LEDGERS = {
     "household": HERE / "ledgers" / "household.beancount",
     "family": HERE / "ledgers" / "family.beancount",
     "periods": HERE / "ledgers" / "periods.beancount",
+    "statements": HERE / "ledgers" / "statements.beancount",
 }
 IMAGES = HERE / "images"
 
@@ -147,6 +148,13 @@ def summary(page: Page, root: str) -> None:
     save(page, "summary")
 
 
+def document_viewer(page: Page, root: str) -> None:
+    page.goto(report_url(root, "statements", "DocumentViewer/"), wait_until="networkidle")
+    page.get_by_text("transactions.csv").click()
+    page.locator("#dv-viewer table").wait_for()
+    save(page, "document-viewer", margin=0)
+
+
 # Each screenshot's name, and the function that saves it (``travel`` saves two).
 SCREENSHOTS = {
     "checkbook": checkbook,
@@ -159,6 +167,7 @@ SCREENSHOTS = {
     "year-in-review": year_in_review,
     "cash-flow": cash_flow,
     "summary": summary,
+    "document-viewer": document_viewer,
 }
 
 

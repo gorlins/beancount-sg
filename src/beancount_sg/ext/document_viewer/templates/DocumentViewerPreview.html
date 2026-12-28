@@ -1,0 +1,68 @@
+{% if not selected %}
+<div class="dv-body"><p>Select a document to read it here.</p></div>
+{% else %}
+{% set importer = extension.importer(selected) %}
+{% set preview = extension.preview(selected, importer) %}
+{% set file_url = extension.file_url(selected) %}
+{% set kind = preview.kind.value if preview else "missing" %}
+<div class="dv-title">
+  <strong>{{ selected.name }}</strong>
+  <span>{{ selected.document.date }}</span>
+  <a href="{{ url_for('account', name=selected.document.account) }}">{{ selected.document.account }}</a>
+  {% if importer %}
+  <span class="dv-importer">Importer: {{ importer.name }}</span>
+  {% endif %}
+  <span class="dv-links">
+    {% if preview and preview.has_raw %}
+    <a href="{{ extension.url(selected, raw=not extension.raw) }}" data-show>
+      {{- "Show formatted" if extension.raw else "Show raw" }}</a>
+    {% endif %}
+    {% if preview %}
+    <a href="{{ file_url }}" data-remote download>Download</a>
+    {% endif %}
+  </span>
+</div>
+<div class="dv-body">
+{% if preview and preview.note %}
+<p class="dv-note">{{ preview.note }}</p>
+{% endif %}
+{% if kind == "missing" %}
+<p>This file can't be read: <code>{{ selected.document.filename }}</code></p>
+{% elif kind == "pdf" %}
+<object data="{{ file_url }}" type="application/pdf"><p>This browser can't show PDFs in a page.</p></object>
+{% elif kind == "image" %}
+<img src="{{ file_url }}" alt="{{ selected.name }}">
+{% elif kind == "html" %}
+<iframe src="{{ file_url }}" title="{{ selected.name }}" sandbox=""></iframe>
+{% elif kind == "table" %}
+{% set table = preview.table %}
+{% if table.preamble %}
+<pre>{{ table.preamble|join("\n") }}</pre>
+{% endif %}
+<sortable-table>
+<table>
+  <thead>
+    <tr>
+      {% for title in table.header %}
+      <th data-sort="{{ 'num' if table.numeric[loop.index0] else 'string' }}">{{ title }}</th>
+      {% endfor %}
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in table.rows %}
+    <tr>
+      {% for cell in row %}
+      <td{{ ' class="num"'|safe if table.numeric[loop.index0] }}>{{ cell }}</td>
+      {% endfor %}
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</sortable-table>
+{% elif kind == "text" %}
+<pre>{{ preview.text }}</pre>
+{% else %}
+<p>This type of file can't be shown here, but you can download it.</p>
+{% endif %}
+</div>
+{% endif %}

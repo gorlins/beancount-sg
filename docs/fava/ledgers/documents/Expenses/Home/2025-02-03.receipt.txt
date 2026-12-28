@@ -1,0 +1,6 @@
+EXAMPLE APPLIANCES
+2025-02-03
+
+Dishwasher EX-100      649.00
+Delivery                 0.00
+TOTAL            USD   649.00
