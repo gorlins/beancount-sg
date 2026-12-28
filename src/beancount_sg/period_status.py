@@ -42,9 +42,8 @@ accounts, or a parent of the row:
       period: "2024-Q1"
 
 **Unofficial.** A document or balance is from a statement unless its ``source``
-metadata is something other than ``statement``, e.g. ``plaid``, or, without a
-``source``, it has ``plaid_`` metadata, as beancount-yapp's importers add. Those are
-from a feed. A period is unofficial if feeds' documents cover days that statements
+metadata is something other than ``statement``, in which case it's from a feed. A
+period is unofficial if feeds' documents cover days that statements
 don't or, if no documents cover any of it, if only feeds' assertions balance it.
 """
 
@@ -72,9 +71,6 @@ UNCATEGORIZED = "Uncategorized"
 
 # The ``source`` of an official record.
 STATEMENT = "statement"
-
-# The prefix of the metadata keys beancount-yapp's importers set.
-FEED_META_PREFIX = "plaid_"
 
 REVIEW_FLAG = "!"
 
@@ -185,10 +181,7 @@ class AccountPeriods:
 
 def is_feed(entry: Directive) -> bool:
     """Whether a document or balance comes from a feed rather than a statement."""
-    source = entry.meta.get("source")
-    if source is not None:
-        return str(source).strip().lower() != STATEMENT
-    return any(key.startswith(FEED_META_PREFIX) for key in entry.meta)
+    return str(entry.meta.get("source", STATEMENT)).strip().lower() != STATEMENT
 
 
 def document_period(document: Document) -> str | None:

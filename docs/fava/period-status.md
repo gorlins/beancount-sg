@@ -91,12 +91,9 @@ balance it confirms.
 
 ### Unofficial periods
 
-Each document and balance assertion is either from a **statement** or from a **feed**:
-
-- With `source` metadata, it's from a statement if that's `"statement"`, and from a feed if it's
-  anything else, e.g. `"plaid"`.
-- Without it, a directive with metadata starting with `plaid_` is from a feed, as the importers of
-  [beancount-yapp](https://github.com/gorlins/beancount-yapp) add. Any other is from a statement.
+Each document and balance assertion is either from a **statement** or from a **feed**. It's from a
+statement unless it has `source` metadata other than `"statement"`, e.g. `source: "plaid"` for data
+downloaded from Plaid.
 
 A period is unofficial if feeds' documents cover days that statements don't. If no documents cover
 any of it, it's unofficial if only feeds' assertions balance it.

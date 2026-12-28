@@ -510,7 +510,7 @@ def test_documents_without_a_period_are_ignored():
 
 
 def test_feed_documents_are_unofficial():
-    feed = 'source: "plaid"'
+    feed = 'source: "feed"'
     found = checking(
         BALANCES
         + document("2024-01-01 - 2024-09-30", feed)
@@ -527,12 +527,11 @@ def test_feed_balances_are_unofficial():
     found = checking(
         """
 2024-04-01 balance Assets:Checking  100 USD
-  plaid_as_of: "2024-04-01T00:00:00Z"
+  source: "feed"
 2024-07-01 balance Assets:Checking  100 USD
-  source: "plaid"
+  source: "feed"
 2024-07-02 balance Assets:Checking  100 USD
 2024-10-01 balance Assets:Checking  100 USD
-  plaid_as_of: "2024-10-01T00:00:00Z"
   source: "statement"
 """,
         covered=False,
