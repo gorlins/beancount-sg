@@ -24,8 +24,7 @@ ledger's directives; nothing else is known about a period:
   is missing except what cancels out. A row holding nothing needs any one
   assertion, e.g. of zero; an account closed at zero needs none.
 - **Covered:** documents cover every day of it that the row was open. A row is an
-  account that gets statements, so each period should have them. An optional date
-  exempts the days before it, for older statements that won't be added.
+  account that gets statements, so each period should have them.
 - **Clean:** none of its transactions are flagged ``!`` or have an uncategorized
   posting.
 - **Complete:** balanced, covered, and clean.
@@ -282,12 +281,9 @@ class _Member:
 class _Row:
     """What the ledger says about a row's accounts, together."""
 
-    def __init__(
-        self, name: str, members: dict[str, _Member], documents_since: datetime.date | None
-    ) -> None:
+    def __init__(self, name: str, members: dict[str, _Member]) -> None:
         self.name = name
         self.members = members
-        self.documents_since = documents_since
         self.opened = min(member.opened for member in members.values())
         closes = [member.closed for member in members.values()]
         self.closed = None if None in closes else max(closes)
@@ -399,14 +395,9 @@ class _Row:
 
         The latter is None if no documents cover any of these days.
         """
-        required = days
-        if self.documents_since is not None:
-            start = min(max(days.start, self.documents_since), days.end)
-            required = Days(start, days.end)
-        uncovered = gaps(days, (covered for covered, _ in self.documents))
+        missing = gaps(days, (covered for covered, _ in self.documents))
         no_statement = gaps(days, (covered for covered, feed in self.documents if not feed))
-        unofficial = None if uncovered == [days] else no_statement != uncovered
-        missing = gaps(required, (covered for covered, _ in self.documents))
+        unofficial = None if missing == [days] else no_statement != missing
         return [f"document for {gap}" for gap in missing], unofficial
 
     def _closing_balance(self, period: Period) -> tuple[str | None, list[Balance], bool]:
@@ -520,14 +511,13 @@ def account_periods(
     today: datetime.date,
     parse_period: ParsePeriod,
     uncategorized_accounts: Collection[str] | None = None,
-    documents_since: datetime.date | None = None,
 ) -> list[AccountPeriods]:
     """Each row's status in each period that ended by ``today``, by account name.
 
     Every row has the same periods, from the one in which the first account was
     opened. Closed accounts are included. Accounts opened since the last period
-    ended aren't. Documents aren't required before ``documents_since``. Those whose
-    period can't be read are ignored; see `document_errors`.
+    ended aren't. Documents whose period can't be read are ignored; see
+    `document_errors`.
     """
     entries = list(entries)
     current = Period.of(today)
@@ -538,7 +528,7 @@ def account_periods(
         if isinstance(entry, Open) and entry.account in row_names:
             member = _Member(entry.date, closes.get(entry.account))
             members[row_names[entry.account]][entry.account] = member
-    rows = {name: _Row(name, accounts, documents_since) for name, accounts in members.items()}
+    rows = {name: _Row(name, accounts) for name, accounts in members.items()}
 
     for entry in entries:
         if isinstance(entry, Transaction):

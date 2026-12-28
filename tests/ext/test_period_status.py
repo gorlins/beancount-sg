@@ -1,11 +1,10 @@
-import datetime
 import html
 import re
 
 import pytest
 from fava.application import create_app
 
-from beancount_sg.ext.period_status import Config, parse_config
+from beancount_sg.ext.period_status import uncategorized_accounts
 
 EXTENSION = '2020-01-01 custom "fava-extension" "beancount_sg.ext.period_status"'
 LEDGER = """
@@ -23,18 +22,24 @@ option "title" "Test"
   Assets:Checking  100 USD
   Equity:Opening
 2023-04-01 balance Assets:Checking  100 USD
-  source: "plaid"
 2023-05-01 * "Mystery"
   Assets:Checking  -10 USD
   Expenses:Unknown
 2023-07-01 balance Assets:Checking  90 USD
 """
+# Documents for every period, with only a feed's for the first.
+LEDGER += """
+2023-04-01 document Assets:Checking "statement.pdf"
+  period: "2023-Q1"
+  source: "plaid"
+2023-12-31 document Assets:Checking "statement.pdf"
+  period: "2023-04 - 2023-12"
+2023-09-30 document Assets:Old "statement.pdf"
+  period: "2023-Q3"
+"""
 
 
-NO_DOCUMENTS = "\"{'documents_since': '2100-01-01'}\""
-
-
-def page(tmp_path, config=NO_DOCUMENTS, query="?time=2023", ledger=LEDGER):
+def page(tmp_path, config="", query="?time=2023", ledger=LEDGER):
     path = tmp_path / "main.beancount"
     path.write_text(f"{EXTENSION} {config}\n{ledger}")
     client = create_app([path], load=True).test_client()
@@ -79,7 +84,7 @@ def test_the_time_filter_only_picks_periods(tmp_path):
 def test_uncategorized_accounts_setting(tmp_path):
     body = page(
         tmp_path,
-        "\"{'documents_since': '2100-01-01', 'uncategorized_accounts': ['Expenses:Unknown']}\"",
+        "\"{'uncategorized_accounts': ['Expenses:Unknown']}\"",
     )
     assert ("ps-review", "2023-Q2: review\n1 uncategorized transaction") in cells(
         body, "Assets:Checking"
@@ -101,24 +106,10 @@ def test_unreadable_document_periods_are_shown(tmp_path):
     assert "document Assets:Checking: not a period" in page(tmp_path, ledger=LEDGER + document)
 
 
-def test_documents_are_required_by_default(tmp_path):
-    assert (
-        "ps-missing",
-        "2023-Q2: missing\nmissing document for 2023-04-01 to 2023-06-30",
-    ) in cells(page(tmp_path, config=""), "Assets:Checking")
-
-
 def test_config():
-    assert parse_config(None) == Config()
-    assert parse_config({}) == Config()
-    assert parse_config(
-        {"uncategorized_accounts": ["Expenses:A"], "documents_since": "2024-01-01"}
-    ) == Config(["Expenses:A"], datetime.date(2024, 1, 1))
-    for invalid in (
-        "Expenses:A",
-        {"uncategorized_accounts": "Expenses:A"},
-        {"documents_since": "2024"},
-        {"documents_since": 2024},
-    ):
+    assert uncategorized_accounts(None) is None
+    assert uncategorized_accounts({}) is None
+    assert uncategorized_accounts({"uncategorized_accounts": ["Expenses:A"]}) == ["Expenses:A"]
+    for invalid in ("Expenses:A", {"uncategorized_accounts": "Expenses:A"}):
         with pytest.raises(ValueError):
-            parse_config(invalid)
+            uncategorized_accounts(invalid)

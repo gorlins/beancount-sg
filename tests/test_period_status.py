@@ -44,13 +44,17 @@ def day(text):
     return datetime.date.fromisoformat(text)
 
 
-def periods(ledger, today=TODAY, documents_since=datetime.date.max, **kwargs):
+def periods(ledger, today=TODAY, covered=True, **kwargs):
     """Each account's periods, by name (as in Fava's time filter).
 
-    Documents aren't required, unless ``documents_since`` says so.
+    With ``covered``, each tracked account has documents for every period.
     """
-    kwargs["documents_since"] = documents_since
     entries, _, _ = loader.load_string(HEADER + ledger)
+    if covered:
+        entries += [
+            Document({"period": "2024"}, today, account, "/statement.pdf", None, None)
+            for account in set(row_accounts(entries).values())
+        ]
     return {
         account.account: {str(status.period): status for status in account.periods}
         for account in account_periods(entries, today, PARSE, **kwargs)
@@ -236,9 +240,9 @@ def test_a_transfer_within_a_row_is_one_transaction_to_review():
 
 
 def test_a_document_on_any_of_a_rows_accounts_covers_it():
-    found = periods(
-        BROKERAGE + document("2024-Q1", account="Assets:Broker:Cash"), documents_since=None
-    )["Assets:Broker"]
+    found = periods(BROKERAGE + document("2024-Q1", account="Assets:Broker:Cash"), covered=False)[
+        "Assets:Broker"
+    ]
     assert not any("document" in item for item in found["2024-Q1"].missing)
     assert "document for 2024-04-01 to 2024-06-30" in found["2024-Q2"].missing
 
@@ -443,14 +447,14 @@ BALANCES = """
 
 def test_every_period_needs_documents():
     # An account with none is missing them all.
-    found = checking(BALANCES, documents_since=None)
+    found = checking(BALANCES, covered=False)
     assert [status.missing for status in found.values()] == [
         ("document for 2024-01-01 to 2024-03-31",),
         ("document for 2024-04-01 to 2024-06-30",),
         ("document for 2024-07-01 to 2024-09-30",),
     ]
     # Documents for other periods don't cover one without any.
-    found = checking(BALANCES + document("2024-Q1") + document("2024-Q3"), documents_since=None)
+    found = checking(BALANCES + document("2024-Q1") + document("2024-Q3"), covered=False)
     assert [status.status for status in found.values()] == [
         Status.COMPLETE,
         Status.MISSING,
@@ -461,19 +465,12 @@ def test_every_period_needs_documents():
 def test_every_day_needs_a_document():
     found = checking(
         BALANCES + document("2024-02-15 - 2024-04-14") + document("2024-05-15 - 2024-09-30"),
-        documents_since=None,
+        covered=False,
     )
     assert found["2024-Q1"].missing == ("document for 2024-01-01 to 2024-02-14",)
     assert found["2024-Q2"].missing == ("document for 2024-04-15 to 2024-05-14",)
     assert found["2024-Q3"].status is Status.COMPLETE
     assert not any(status.unofficial for status in found.values())
-
-
-def test_documents_are_only_required_since_a_date():
-    found = checking(BALANCES, documents_since=day("2024-05-01"))
-    assert found["2024-Q1"].status is Status.COMPLETE
-    assert found["2024-Q2"].missing == ("document for 2024-05-01 to 2024-06-30",)
-    assert found["2024-Q3"].missing == ("document for 2024-07-01 to 2024-09-30",)
 
 
 def test_documents_are_only_required_while_the_account_is_open():
@@ -483,7 +480,7 @@ def test_documents_are_only_required_while_the_account_is_open():
   fava-uptodate-indication: TRUE
 2024-04-20 close Assets:Short
 """,
-        documents_since=None,
+        covered=False,
     )["Assets:Short"]
     assert [status.missing for status in found.values()] == [
         ("document for 2024-02-10 to 2024-03-31",),
@@ -500,7 +497,7 @@ def test_a_parents_documents_cover_its_subaccounts():
 """
     found = periods(
         ledger + document("2024-01-01 - 2024-02-28", account="Assets:Brokerage"),
-        documents_since=None,
+        covered=False,
     )
     assert (
         "document for 2024-02-29 to 2024-03-31" in found["Assets:Brokerage:VTI"]["2024-Q1"].missing
@@ -518,7 +515,8 @@ def test_feed_documents_are_unofficial():
         BALANCES
         + document("2024-01-01 - 2024-09-30", feed)
         + document("2024-01-01 - 2024-03-31", 'source: "statement"')
-        + document("2024-04-01 - 2024-04-30")
+        + document("2024-04-01 - 2024-04-30"),
+        covered=False,
     )
     assert {status.status for status in found.values()} == {Status.COMPLETE}
     # Q2 has a statement for only part of it.
@@ -526,7 +524,8 @@ def test_feed_documents_are_unofficial():
 
 
 def test_feed_balances_are_unofficial():
-    found = checking("""
+    found = checking(
+        """
 2024-04-01 balance Assets:Checking  100 USD
   plaid_as_of: "2024-04-01T00:00:00Z"
 2024-07-01 balance Assets:Checking  100 USD
@@ -535,7 +534,9 @@ def test_feed_balances_are_unofficial():
 2024-10-01 balance Assets:Checking  100 USD
   plaid_as_of: "2024-10-01T00:00:00Z"
   source: "statement"
-""")
+""",
+        covered=False,
+    )
     # Q2 has another balance too, and Q3's says it's from a statement.
     assert [status.unofficial for status in found.values()] == [True, False, False]
 
@@ -566,7 +567,7 @@ def test_a_period_in_a_file_name(name, period):
 def test_file_names_and_metadata_cover_periods():
     found = checking(
         BALANCES + document(None, name="/2024-Q1.statement.pdf") + document("2024-04 - 2024-05"),
-        documents_since=None,
+        covered=False,
     )
     assert found["2024-Q1"].status is Status.COMPLETE
     assert found["2024-Q2"].status is Status.MISSING

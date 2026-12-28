@@ -86,15 +86,6 @@ A document without a period is ignored. One can be on the account, any subaccoun
 parent, since a row is what gets a single statement; give a subaccount with its own statements
 [its own row](#choosing-accounts).
 
-If you won't be adding older statements, set the first day that needs documents. Periods before it
-only need to be balanced and clean:
-
-```beancount
-2020-01-01 custom "fava-extension" "beancount_sg.ext.period_status" "{
-  'documents_since': '2024-01-01',
-}"
-```
-
 The document's own date doesn't matter. The day after the period, as above, is the date of the
 balance it confirms.
 
