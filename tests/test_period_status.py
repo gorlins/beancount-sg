@@ -13,7 +13,6 @@ from beancount_sg.period_status import (
     merged,
     row_accounts,
 )
-from beancount_sg.period_status.cli import main
 
 TODAY = datetime.date(2024, 10, 15)
 
@@ -407,7 +406,6 @@ def test_not_open_before_the_open_and_after_the_close():
     )["Assets:Short"]
     assert found["2024-Q1"].status is Status.NOT_OPEN
     assert found["2024-Q2"].status is Status.COMPLETE  # closed at zero
-    assert found["2024-Q2"].days == Days(day("2024-04-10"), day("2024-05-11"))
     assert found["2024-Q3"].status is Status.NOT_OPEN
 
 
@@ -498,49 +496,3 @@ def test_feed_balances_are_unofficial():
 """)
     # Q2 has another balance too, and Q3's says it's from a statement.
     assert [status.unofficial for status in found.values()] == [True, False, False]
-
-
-@pytest.fixture
-def ledger(tmp_path):
-    path = tmp_path / "main.beancount"
-    path.write_text(
-        HEADER
-        + CHECKING
-        + """
-2024-04-01 balance Assets:Checking  100 USD
-  source: "plaid"
-2024-10-01 balance Assets:Checking  100 USD
-"""
-    )
-    return path
-
-
-def test_the_command_lists_what_to_download(ledger, capsys):
-    assert main([str(ledger), "--date", "2024-10-15"]) == 0
-    assert capsys.readouterr().out == (
-        "Missing data or balances:\n"
-        "  Assets:Checking\n"
-        "    2024-Q2  USD balance on or after 2024-07-01\n"
-        "Unofficial, without a statement:\n"
-        "  Assets:Checking\n"
-        "    2024-Q1  statement for 2024-01-01 to 2024-03-31\n"
-    )
-
-
-def test_the_command_since_a_date(ledger, capsys):
-    main([str(ledger), "--date", "2024-10-15", "--since", "2024-06-30"])
-    assert "2024-Q2" in capsys.readouterr().out
-    main([str(ledger), "--date", "2024-10-15", "--since", "2024-07-01"])
-    assert capsys.readouterr().out == "Nothing to download.\n"
-
-
-def test_the_command_without_tracked_accounts(tmp_path, capsys):
-    path = tmp_path / "main.beancount"
-    path.write_text(HEADER)
-    assert main([str(path)]) == 0
-    assert "No tracked accounts" in capsys.readouterr().out
-
-
-def test_the_command_needs_a_ledger(tmp_path):
-    with pytest.raises(SystemExit):
-        main([str(tmp_path / "missing.beancount")])

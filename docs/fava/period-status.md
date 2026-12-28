@@ -107,26 +107,3 @@ instead, list them; their subaccounts count too:
   'uncategorized_accounts': ['Expenses:Unknown'],
 }"
 ```
-
-## What to download next
-
-The `bean-period-status` command lists the quarters that are missing data or a balance, then the
-unofficial ones, which still need a statement. It needs no Fava, and the ledger needn't enable the
-extension:
-
-```console
-$ bean-period-status ledger.beancount --since 2024-01-01
-Missing data or balances:
-  Assets:Bank:Savings
-    2024-Q4  USD balance on or after 2025-01-01
-  Assets:Brokerage
-    2024-Q2  USD in Cash balance on or after 2024-07-01
-Unofficial, without a statement:
-  Assets:Bank:Savings
-    2024-Q1  statement for 2024-01-01 to 2024-03-31
-    2024-Q2  statement for 2024-04-01 to 2024-06-30
-    2024-Q3  statement for 2024-07-01 to 2024-09-30
-```
-
-`--since` skips quarters that ended before a date, and `--date` lists them as of another day than
-today. Failing balances aren't downloads, so they're reported as the ledger's errors instead.

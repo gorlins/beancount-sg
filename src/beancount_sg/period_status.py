@@ -148,8 +148,6 @@ class QuarterStatus:
     failing: tuple[str, ...] = ()
     # What needs review.
     review: tuple[str, ...] = ()
-    # The part of the quarter the account was open.
-    days: Days | None = None
 
     @property
     def reasons(self) -> list[str]:
@@ -299,7 +297,6 @@ class _Row:
             self.closed is not None and self.closed <= quarter.start and quarter not in self.changes
         ):
             return QuarterStatus(quarter, Status.NOT_OPEN)
-        days = _open_days(quarter, self.opened, self.closed)
 
         missing, unofficial = self._coverage(quarter)
         failing = [
@@ -336,7 +333,6 @@ class _Row:
                 for entry in sorted(failing, key=lambda entry: (entry.date, entry.account))
             ),
             tuple(review),
-            days,
         )
 
     def _failure(self, entry: Balance) -> str:
