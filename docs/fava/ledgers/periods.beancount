@@ -1,0 +1,117 @@
+; Example ledger for the Period Status screenshot (see screenshots.py): two years of
+; a few accounts, one closed and one with its holdings in subaccounts, with quarters of every status.
+option "title" "Periods"
+option "operating_currency" "USD"
+
+2023-01-01 custom "fava-extension" "beancount_sg.ext.period_status"
+
+2023-01-01 open Equity:Opening-Balances
+2023-01-01 open Income:Salary USD
+2023-01-01 open Expenses:Food USD
+2023-01-01 open Expenses:Uncategorized USD
+2023-01-01 open Assets:Bank:Checking USD
+  fava-uptodate-indication: TRUE
+2023-05-15 open Assets:Bank:Savings USD
+  fava-uptodate-indication: TRUE
+2023-01-01 open Assets:Bank:OldSavings USD
+  fava-uptodate-indication: TRUE
+2023-01-01 open Assets:Brokerage
+  fava-uptodate-indication: TRUE
+2023-01-01 open Assets:Brokerage:VTI VTI
+2023-01-01 open Assets:Brokerage:Cash USD
+2023-01-01 open Liabilities:CreditCard USD
+  fava-uptodate-indication: TRUE
+
+2023-01-01 * "Opening balances"
+  Assets:Bank:Checking  3000.00 USD
+  Assets:Bank:OldSavings  8000.00 USD
+  Equity:Opening-Balances
+
+; Statements, whose files are all the same stand-in
+2023-04-01 document Assets:Bank:Checking "periods-statement.txt"
+  period: "2023 - 2024"
+2023-05-21 document Assets:Bank:OldSavings "periods-statement.txt"
+  period: "2023-01 - 2023-05"
+2023-07-01 document Assets:Bank:Savings "periods-statement.txt"
+  period: "2023-05 - 2023-12"
+2024-10-01 document Assets:Bank:Savings "periods-statement.txt"
+  period: "2024-01 - 2024-09"
+  source: "plaid"
+2023-04-01 document Assets:Brokerage "periods-statement.txt"
+  period: "2023 - 2024"
+2023-07-18 document Liabilities:CreditCard "periods-statement.txt"
+  period: "2023-01-01 - 2023-07-17"
+2024-01-18 document Liabilities:CreditCard "periods-statement.txt"
+  period: "2023-10-18 - 2025-01-17"
+
+; Checking: confirmed every quarter, with some transactions to review
+2023-02-01 * "Employer" "Payroll"
+  Assets:Bank:Checking  4000.00 USD
+  Income:Salary
+2023-04-01 balance Assets:Bank:Checking  7000.00 USD
+2023-07-01 balance Assets:Bank:Checking  7000.00 USD
+2023-10-01 balance Assets:Bank:Checking  7000.00 USD
+2024-01-01 balance Assets:Bank:Checking  7000.00 USD
+2024-04-01 balance Assets:Bank:Checking  7000.00 USD
+2024-05-20 * "ACH DEBIT 0052" "Unknown debit"
+  Assets:Bank:Checking  -45.00 USD
+  Expenses:Uncategorized
+2024-07-01 balance Assets:Bank:Checking  6955.00 USD
+2024-10-01 balance Assets:Bank:Checking  6955.00 USD
+2024-11-12 ! "Market" "Groceries, amount to confirm"
+  Assets:Bank:Checking  -80.00 USD
+  Expenses:Food
+2025-01-01 balance Assets:Bank:Checking  6875.00 USD
+
+; The old savings account is closed at zero, into a new one
+2023-04-01 balance Assets:Bank:OldSavings  8000.00 USD
+2023-05-20 * "Move savings"
+  Assets:Bank:OldSavings  -8000.00 USD
+  Assets:Bank:Savings
+2023-05-21 close Assets:Bank:OldSavings
+
+; Savings: confirmed by a feed since 2024, and missing the latest balance
+2023-07-01 balance Assets:Bank:Savings  8000.00 USD
+2023-10-01 balance Assets:Bank:Savings  8000.00 USD
+2024-01-01 balance Assets:Bank:Savings  8000.00 USD
+2024-04-02 balance Assets:Bank:Savings  8000.00 USD
+  source: "plaid"
+2024-07-02 balance Assets:Bank:Savings  8000.00 USD
+  source: "plaid"
+2024-10-02 balance Assets:Bank:Savings  8000.00 USD
+  source: "plaid"
+
+; Brokerage: one row for the account and its holdings, missing one holding's balance
+2023-01-02 * "Opening holdings"
+  Assets:Brokerage:VTI  10 VTI
+  Assets:Brokerage:Cash  500.00 USD
+  Equity:Opening-Balances  -10 VTI
+  Equity:Opening-Balances  -500.00 USD
+2023-04-01 balance Assets:Brokerage:VTI  10 VTI
+2023-04-01 balance Assets:Brokerage:Cash  500.00 USD
+2023-07-01 balance Assets:Brokerage:VTI  10 VTI
+2023-07-01 balance Assets:Brokerage:Cash  500.00 USD
+2023-10-01 balance Assets:Brokerage:VTI  10 VTI
+2023-10-01 balance Assets:Brokerage:Cash  500.00 USD
+2024-01-01 balance Assets:Brokerage:VTI  10 VTI
+2024-01-01 balance Assets:Brokerage:Cash  500.00 USD
+2024-04-01 balance Assets:Brokerage:VTI  10 VTI
+2024-04-01 balance Assets:Brokerage:Cash  500.00 USD
+2024-07-01 balance Assets:Brokerage:VTI  10 VTI
+2024-10-01 balance Assets:Brokerage:VTI  10 VTI
+2024-10-01 balance Assets:Brokerage:Cash  500.00 USD
+2025-01-01 balance Assets:Brokerage:VTI  10 VTI
+2025-01-01 balance Assets:Brokerage:Cash  500.00 USD
+
+; Credit card: statements close mid-month; one is missing, and one fails on purpose
+2023-03-10 * "Market" "Groceries"
+  Liabilities:CreditCard  -120.00 USD
+  Expenses:Food
+2023-04-18 balance Liabilities:CreditCard  -120.00 USD
+2023-07-18 balance Liabilities:CreditCard  -120.00 USD
+2024-01-18 balance Liabilities:CreditCard  -120.00 USD
+2024-04-18 balance Liabilities:CreditCard  -120.00 USD
+2024-07-18 balance Liabilities:CreditCard  -120.00 USD
+2024-09-18 balance Liabilities:CreditCard  -150.00 USD
+2024-10-18 balance Liabilities:CreditCard  -120.00 USD
+2025-01-18 balance Liabilities:CreditCard  -120.00 USD

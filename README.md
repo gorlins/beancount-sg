@@ -167,6 +167,16 @@ An "Update Status" report of the accounts with Fava's `fava-uptodate-indication`
 status, last entry, last balance assertion and its amount, the ledger's difference from it, and the
 oldest of the balance dates. [Docs](docs/fava/update-status.md)
 
+### `beancount_sg.ext.period_status`
+
+```beancount
+2020-01-01 custom "fava-extension" "beancount_sg.ext.period_status"
+```
+
+A "Period Status" grid by quarter of the accounts with Fava's `fava-uptodate-indication`, each with
+its subaccounts, showing which are complete, need review, are missing a balance or data, or have a
+failing balance, and which rely on a feed such as Plaid. [Docs](docs/fava/period-status.md)
+
 ### `beancount_sg.ext.travel`
 
 ```beancount
