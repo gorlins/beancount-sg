@@ -40,11 +40,29 @@ includes the selected document, so it can be bookmarked or opened in another tab
 **Show raw** switches a table or formatted text to the file's own text. Every document also has a
 **Download** link.
 
-- Formatting never changes a value: `10.00` in JSON stays `10.00`. A file that isn't valid, such as an
-  OFX 1 file, which isn't XML, is colored without being indented.
-- A CSV file's delimiter can be a comma, semicolon, tab, or `|`. Lines before its header, as in many
-  banks' exports, are shown above the table.
-- Text over a million characters is always shown raw, to keep the page fast.
+- Formatting never changes a value: `10.00` in JSON stays `10.00`. A file that isn't valid is colored
+  without being indented.
+- OFX files needn't be XML. Older ones (OFX 1), as most `.qfx` files are, leave some tags open, and are
+  indented by matching up the tags that are closed.
+- To keep the page fast, text over a million characters isn't colored, and is raw instead of a table.
+
+### CSV files
+
+Without an [importer](#importers), the delimiter (a comma, semicolon, tab, or `|`) and the header are
+guessed. Lines before the header, as in many banks' exports, are shown above the table.
+
+A file that doesn't work as a table is shown raw, with a note: one with a single column, mismatched
+quotes, or many rows with more or fewer cells than the first, such as several tables in one file.
+
+### Importers
+
+If Fava's `import-config` option is set, the page names the first of its importers that identifies the
+document. If that's a beangulp CSV importer (`beangulp.importers.csvbase`), its `encoding`,
+`skiplines`, `comments`, `names`, and `dialect` are used to read the file instead of guessing. The
+lines it skips are shown above the table.
+
+Importers that identify files by name might not recognize a document that was renamed when it was
+filed.
 
 Formatting is done by the Fava server with [Pygments](https://pygments.org), so documents aren't sent
 anywhere else and it works offline.

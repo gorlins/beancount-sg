@@ -239,8 +239,8 @@ to download. The `bean-summary` command makes the same PDF without Fava.
 ```
 
 A "Document Viewer" to browse the ledger's documents by account or by year and read them in place:
-PDFs, images, CSV and TSV files as sortable tables, and JSON, YAML and XML indented and colored, with
-the raw text a click away. [Docs](docs/fava/document-viewer.md)
+PDFs, images, CSV and TSV files as sortable tables, and JSON, XML and OFX indented and colored, with
+the raw text a click away. CSV files are read as Fava's configured importers would, if one matches. [Docs](docs/fava/document-viewer.md)
 
 ## Utilities
 

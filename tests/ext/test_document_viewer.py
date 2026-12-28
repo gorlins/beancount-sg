@@ -104,3 +104,35 @@ def test_missing_file_and_unknown_document(tmp_path):
     app = client(tmp_path)
     assert "can't be read" in get(app, link(get(app), "gone.txt"), "viewer")
     assert "Select a document" in get(app, "?document=unknown", "viewer")
+
+
+IMPORTERS = """
+from beangulp.importers import csvbase
+
+class Broken(csvbase.Importer):
+    def identify(self, path):
+        raise ValueError
+
+class Bank(csvbase.Importer):
+    skiplines = 2
+    names = False
+    def identify(self, path):
+        return path.endswith("data.csv")
+
+CONFIG = [Broken("Assets:Savings", "USD"), Bank("Assets:Checking", "USD")]
+"""
+
+
+def test_configured_importer_is_named_and_used(tmp_path):
+    (tmp_path / "importers.py").write_text(IMPORTERS)
+    client(tmp_path)
+    data = tmp_path / "documents/Assets/Checking/2024-02-01.data.csv"
+    data.write_text("one,two,three\nfour,five,six\nseven,eight\nnine,ten\n")
+    ledger = tmp_path / "main.beancount"
+    ledger.write_text(f'{LEDGER}2020-01-01 custom "fava-option" "import-config" "importers.py"\n')
+    app = create_app([ledger], load=True).test_client()
+    body = get(app, link(get(app), "data.csv"), "viewer")
+    assert re.search(r"Importer: \S*Bank<", body)
+    assert "<pre>one,two,three\nfour,five,six</pre>" in body
+    assert re.findall(r"<td>(\w+)</td>", body) == ["seven", "eight", "nine", "ten"]
+    assert "Importer:" not in get(app, link(get(app), "data.json"), "viewer")

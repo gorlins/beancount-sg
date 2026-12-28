@@ -1,13 +1,17 @@
 {% if not selected %}
 <div class="dv-body"><p>Select a document to read it here.</p></div>
 {% else %}
-{% set preview = extension.preview(selected) %}
+{% set importer = extension.importer(selected) %}
+{% set preview = extension.preview(selected, importer) %}
 {% set file_url = extension.file_url(selected) %}
 {% set kind = preview.kind.value if preview else "missing" %}
 <div class="dv-title">
   <strong>{{ selected.name }}</strong>
   <span>{{ selected.document.date }}</span>
   <a href="{{ url_for('account', name=selected.document.account) }}">{{ selected.document.account }}</a>
+  {% if importer %}
+  <span class="dv-importer">Importer: {{ importer.name }}</span>
+  {% endif %}
   <span class="dv-links">
     {% if preview and preview.has_raw %}
     <a href="{{ extension.url(selected, raw=not extension.raw) }}" data-show>
@@ -19,6 +23,9 @@
   </span>
 </div>
 <div class="dv-body">
+{% if preview and preview.note %}
+<p class="dv-note">{{ preview.note }}</p>
+{% endif %}
 {% if kind == "missing" %}
 <p>This file can't be read: <code>{{ selected.document.filename }}</code></p>
 {% elif kind == "pdf" %}

@@ -6,7 +6,9 @@ Enable it in the ledger:
 
 The "Document Viewer" report lists the ``document`` directives within Fava's filters,
 by account or by year, and shows the selected one beside the list; see
-`beancount_sg.ext.document_viewer.preview` for how.
+`beancount_sg.ext.document_viewer.preview` for how. If Fava's ``import-config`` has an
+importer for the document, it's named, and if that's a beangulp CSV importer, the file
+is read as the importer would.
 
 The page works without its script, which only loads the selected document into the
 page instead of reloading it, so that the list stays as it is. The selected document,
@@ -15,20 +17,24 @@ and how it's shown, are in the page's URL.
 
 from __future__ import annotations
 
+import contextlib
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
 from beancount.core.data import Document
+from beangulp.importers.csvbase import CSVReader
 from fava.application import url_for
 from fava.beans.funcs import hash_entry
 from fava.context import g
+from fava.core.ingest import WrappedImporter
 from fava.ext import FavaExtensionBase, extension_endpoint
+from fava.helpers import FavaAPIError
 from flask import request
 
 from beancount_sg.ext.period_status.periods import document_period
 
-from .preview import Preview, preview
+from .preview import CsvLayout, Preview, preview
 
 # The ways to group the list, by the value of the ``by`` URL parameter.
 GROUPINGS = {"account": "By account", "timeline": "Timeline"}
@@ -60,6 +66,19 @@ class Group:
 
     title: str
     items: list[Item]
+
+
+def csv_layout(importer: object) -> CsvLayout | None:
+    """How the importer reads its files, if it's a beangulp CSV importer."""
+    if not isinstance(importer, CSVReader):
+        return None
+    return CsvLayout(
+        importer.encoding,
+        int(importer.skiplines),
+        importer.comments,
+        bool(importer.names),
+        importer.dialect,
+    )
 
 
 class DocumentViewer(FavaExtensionBase):
@@ -101,11 +120,25 @@ class DocumentViewer(FavaExtensionBase):
                 return Item(wanted, document)
         return None
 
-    def preview(self, item: Item) -> Preview | None:
-        """How to show the document, or None if its file can't be read."""
+    def importer(self, item: Item) -> WrappedImporter | None:
+        """The first importer in Fava's ``import-config`` that identifies the document."""
+        config = self.ledger.ingest.loaded_config
         path = Path(item.document.filename)
+        if config is None or not path.is_file():
+            return None
+        for importer in config.importers.values():
+            # An importer may fail on a file that isn't its own.
+            with contextlib.suppress(FavaAPIError):
+                if importer.identify(path):
+                    return importer
+        return None
+
+    def preview(self, item: Item, importer: WrappedImporter | None) -> Preview | None:
+        """How to show the document, or None if its file can't be read."""
+        layout = csv_layout(importer.importer) if importer else None
         try:
-            return preview(path, self.raw) if path.is_file() else None
+            path = Path(item.document.filename)
+            return preview(path, self.raw, layout) if path.is_file() else None
         except OSError:
             return None
 
