@@ -30,6 +30,7 @@ LEDGERS = {
     "example": HERE / "ledgers" / "example.beancount",
     "household": HERE / "ledgers" / "household.beancount",
     "family": HERE / "ledgers" / "family.beancount",
+    "periods": HERE / "ledgers" / "periods.beancount",
 }
 IMAGES = HERE / "images"
 
@@ -110,6 +111,13 @@ def update_status(page: Page, root: str) -> None:
     save(page, "update-status")
 
 
+def period_status(page: Page, root: str) -> None:
+    # The time filter keeps the quarters the same, whatever today's date.
+    url = report_url(root, "periods", "PeriodStatus/?time=2023+-+2024")
+    page.goto(url, wait_until="networkidle")
+    save(page, "period-status")
+
+
 def travel(page: Page, root: str) -> None:
     page.goto(report_url(root, "example", "Travel/"), wait_until="networkidle")
     page.get_by_text("Icicle", exact=True).click()
@@ -145,6 +153,7 @@ SCREENSHOTS = {
     "batch-edit": batch_edit,
     "rewards": rewards,
     "update-status": update_status,
+    "period-status": period_status,
     "travel": travel,
     "payees": payees,
     "year-in-review": year_in_review,

@@ -167,6 +167,17 @@ An "Update Status" report of the accounts with Fava's `fava-uptodate-indication`
 status, last entry, last balance assertion and its amount, the ledger's difference from it, and the
 oldest of the balance dates. [Docs](docs/fava/update-status.md)
 
+### `beancount_sg.ext.period_status`
+
+```beancount
+2020-01-01 custom "fava-extension" "beancount_sg.ext.period_status"
+```
+
+A "Period Status" grid of the accounts with Fava's `fava-uptodate-indication` by quarter, showing
+which are complete, need review, or are missing data or a balance, and which are covered only by a
+feed such as Plaid. The `bean-period-status` command lists what to download next, without Fava.
+[Docs](docs/fava/period-status.md)
+
 ### `beancount_sg.ext.travel`
 
 ```beancount
@@ -256,6 +267,16 @@ The financial summary behind the Financial Summary report, independent of Fava, 
 ```bash
 bean-summary ledger.beancount                       # financial-summary-<today>.pdf
 bean-summary ledger.beancount -o summary.pdf -d 2026-12-31
+```
+
+### `beancount_sg.period_status`
+
+The logic behind the Period Status report, independent of Fava, and the `bean-period-status`
+command, installed with the package:
+
+```bash
+bean-period-status ledger.beancount                     # what to download next
+bean-period-status ledger.beancount --since 2024-01-01  # skipping older quarters
 ```
 
 ### `beancount_sg.batch_edit`

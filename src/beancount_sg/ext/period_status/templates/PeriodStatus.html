@@ -1,0 +1,123 @@
+<style>
+  .ps-grid { overflow-x: auto; }
+  .ps-grid table { border-collapse: separate; border-spacing: 3px; }
+  .ps-grid th, .ps-grid td { border: 0; text-align: center; }
+  .ps-grid tr > :first-child {
+    position: sticky;
+    left: 0;
+    background: var(--background);
+    padding-right: 0.75rem;
+    text-align: left;
+    white-space: nowrap;
+  }
+  .ps-grid td { padding: 0; }
+  .ps-grid tbody td, .ps-grid tbody tr { background: var(--background); }
+  .ps-cell {
+    display: inline-block;
+    box-sizing: border-box;
+    width: 2.4rem;
+    height: 1.6rem;
+    border: 2px solid var(--ps-color);
+    border-radius: 4px;
+    background: var(--ps-color);
+    color: #fff;
+    font-weight: 600;
+    line-height: calc(1.6rem - 4px);
+    text-align: center;
+    vertical-align: middle;
+  }
+  /* Fava's own link and striped row colors would win otherwise. */
+  .ps-grid a.ps-cell, .ps-grid a.ps-cell:hover { color: #fff; }
+  .ps-grid a.ps-cell:hover { opacity: 0.8; }
+  .ps-complete { --ps-color: #008042; }
+  .ps-review { --ps-color: #a86400; }
+  .ps-incomplete { --ps-color: #b3261e; }
+  .ps-not-open { --ps-color: var(--background-darkest); }
+  .ps-cell.ps-unofficial, .ps-grid a.ps-cell.ps-unofficial, .ps-grid a.ps-cell.ps-unofficial:hover {
+    border-style: dashed;
+    background: transparent;
+    color: var(--text-color);
+  }
+  .ps-legend { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; margin: 0.75rem 0 1rem; }
+  .ps-legend .ps-cell { margin-right: 0.4rem; }
+</style>
+
+{% set symbols = {"complete": "✓", "review": "!", "incomplete": "✗", "not-open": ""} %}
+
+<h2>Period Status</h2>
+
+{% set accounts = extension.accounts() %}
+{% if not accounts %}
+<p>No tracked accounts were open in a quarter that has ended, within the time filter; see "How to
+  use" below.</p>
+{% else %}
+<div class="ps-legend">
+  <span><span class="ps-cell ps-complete">✓</span>Complete</span>
+  <span><span class="ps-cell ps-review">!</span>Needs review</span>
+  <span><span class="ps-cell ps-incomplete">✗</span>Missing data or balance, or a balance fails</span>
+  <span><span class="ps-cell ps-not-open"></span>Not open</span>
+  <span><span class="ps-cell ps-complete ps-unofficial">✓</span>Dashed: unofficial, no statement</span>
+</div>
+
+<div class="ps-grid">
+<table>
+  <thead>
+    <tr>
+      <th></th>
+      {% for year, quarters in extension.years(accounts) %}
+      <th colspan="{{ quarters|length }}">{{ year }}</th>
+      {% endfor %}
+    </tr>
+    <tr>
+      <th>Account</th>
+      {% for _, quarters in extension.years(accounts) %}
+      {% for quarter in quarters %}
+      <th>Q{{ quarter.number }}</th>
+      {% endfor %}
+      {% endfor %}
+    </tr>
+  </thead>
+  <tbody>
+    {% for account in accounts %}
+    <tr>
+      <td><a href="{{ url_for('account', name=account.account) }}">{{ account.account }}</a></td>
+      {% for status in account.quarters %}
+      {% set kind = status.status.value %}
+      <td>
+        {%- if kind == "not-open" -%}
+        <span class="ps-cell ps-not-open" title="{{ extension.tooltip(status) }}"></span>
+        {%- else -%}
+        <a class="ps-cell ps-{{ kind }}{{ ' ps-unofficial' if status.unofficial }}" href="{{ extension.quarter_url(account.account, status.quarter) }}"
+          title="{{ extension.tooltip(status) }}">{{ symbols[kind] }}</a>
+        {%- endif -%}
+      </td>
+      {% endfor %}
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+
+<details>
+  <summary>How to use</summary>
+  <p>Track an account by adding Fava's <code>fava-uptodate-indication</code> metadata to its
+    <code>open</code> directive, as for Update Status:</p>
+  <pre>2020-01-01 open Assets:Bank:Checking USD
+  fava-uptodate-indication: TRUE</pre>
+  <ul>
+    <li>Hover over a quarter for the reasons for its status, or click it for the account's
+      transactions in it. Only quarters that have ended are shown; Fava's time filter picks which,
+      and its other filters have no effect.</li>
+    <li>A quarter's closing balance needs a passing balance assertion dated from the day after it
+      ends until the end of the next quarter, for each currency the account holds.</li>
+    <li>A quarter needs review if it has transactions flagged <code>!</code>, or with postings to an
+      <code>Uncategorized</code> account (or those in the extension's
+      <code>uncategorized_accounts</code> setting).</li>
+    <li>To check for gaps in imported data too, add <code>document</code> directives with
+      <code>period-start</code> and <code>period-end</code> metadata. Those with a
+      <code>source</code> other than <code>statement</code>, e.g. <code>plaid</code>, are
+      unofficial.</li>
+    <li>The <code>bean-period-status</code> command lists what to download next.</li>
+  </ul>
+</details>

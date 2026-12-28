@@ -9,7 +9,8 @@ extension with a `custom` directive in your ledger:
 ```
 
 Each report then appears in Fava's sidebar. Most cover the transactions in Fava's current time,
-account and filter selection; Update Status and Financial Summary cover the whole ledger.
+account and filter selection; Update Status, Period Status, and Financial Summary cover the whole
+ledger.
 
 | Extension | Report | |
 | --- | --- | --- |
@@ -17,6 +18,7 @@ account and filter selection; Update Status and Financial Summary cover the whol
 | [`beancount_sg.ext.batch_edit`](batch-edit.md) | Batch Edit | Change many transactions' payees and categories at once |
 | [`beancount_sg.ext.rewards`](rewards.md) | Credit Card Rewards | Spending and rewards per card and category |
 | [`beancount_sg.ext.update_status`](update-status.md) | Update Status | When each account was last balanced |
+| [`beancount_sg.ext.period_status`](period-status.md) | Period Status | Which quarters of each account are complete |
 | [`beancount_sg.ext.travel`](travel.md) | Travel | Travel spending by trip and category |
 | [`beancount_sg.ext.payees`](payees.md) | Payee Review | Payees likely miscategorized or duplicated |
 | [`beancount_sg.ext.year_end`](year-in-review.md) | Year in Review | Year-end dashboard of key metrics |

@@ -23,6 +23,7 @@ dependencies = [
 ]
 
 [project.scripts]
+bean-period-status = "beancount_sg.period_status.cli:main"
 bean-summary = "beancount_sg.summary.cli:main"
 
 [project.optional-dependencies]
