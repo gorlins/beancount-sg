@@ -7,11 +7,11 @@ postings (default: any account with an ``Uncategorized`` component):
       'uncategorized_accounts': ['Expenses:Unknown'],
     }"
 
-The "Period Status" report is a grid of the accounts with Fava's
-``fava-uptodate-indication`` metadata by quarter, newest first; see
-`beancount_sg.period_status` for what each status means. Only quarters that have
-ended are shown. Statuses come from the whole ledger, whatever Fava's filters,
-but the time filter picks which quarters are shown.
+The "Period Status" report is a grid by quarter, newest first, of the accounts with
+Fava's ``fava-uptodate-indication`` metadata, each with its subaccounts; see
+`beancount_sg.period_status` for how rows are chosen and what each status means.
+Only quarters that have ended are shown. Statuses come from the whole ledger,
+whatever Fava's filters, but the time filter picks which quarters are shown.
 """
 
 from __future__ import annotations

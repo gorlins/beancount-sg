@@ -10,8 +10,9 @@ with its entries. [Update Status](update-status.md) shows each account's latest 
 
 ![Period Status report](images/period-status.png)
 
-## Tracking an account
+## Choosing accounts
 
+The report has a row for each account that gets statements, rather than every asset and liability.
 Add Fava's `fava-uptodate-indication` metadata to the account's `open` directive, as for
 [Update Status](update-status.md#tracking-an-account):
 
@@ -20,12 +21,31 @@ Add Fava's `fava-uptodate-indication` metadata to the account's `open` directive
   fava-uptodate-indication: TRUE
 ```
 
-An account's quarters count from its `open` date, so an account opened long before its first
+- **Subaccounts share the row.** Everything under a tracked account is part of its row, whether
+  tracked itself or not, e.g. each security under a brokerage account. To leave a subaccount out,
+  set its `fava-uptodate-indication` to `FALSE`.
+- **Currency subaccounts share their parent's row,** even if the parent isn't tracked:
+  `Assets:Wise:EUR` and `Assets:Wise:USD`, holding those currencies, are one `Assets:Wise` row.
+- **`period-status` metadata overrides this.** `TRUE` gives an account a row of its own, even if
+  it's under a tracked one or isn't tracked, and `FALSE` doesn't. For example, for a bank whose
+  accounts each get statements, tracked through `uptodate_subaccounts`:
+
+  ```beancount
+  plugin "beancount_sg.plugins.uptodate_subaccounts"
+
+  2020-01-01 open Assets:Bank
+    fava-uptodate-indication: TRUE
+    period-status: FALSE                  ; Checking and Savings get rows instead
+  2020-01-01 open Assets:Bank:Checking USD
+  2020-01-01 open Assets:Bank:Savings USD
+  ```
+
+Quarters count from the row's first `open` date, so an account opened long before its first
 transaction is missing balances for the quarters between. Closed accounts are listed too.
 
 ## The report
 
-Each account has a cell per quarter, newest first:
+Each row has a cell per quarter, newest first:
 
 - **Green (✓):** complete. Its closing balance is confirmed, no data is missing, and nothing needs
   review.
@@ -45,8 +65,8 @@ A quarter's closing balance is confirmed by a passing `balance` assertion dated 
 the quarter ends until the end of the next quarter. Statements needn't end with the quarter: one
 closing on April 17, asserted on April 18, confirms the first quarter.
 
-- Every currency the account holds at the end of the quarter needs an assertion, on the account
-  itself.
+- Every currency that the account, or a subaccount in its row, holds at the end of the quarter needs
+  an assertion. One on the parent also works, since it checks its subaccounts' total.
 - An account closed with nothing left in it needs no final assertion.
 - A failing assertion makes the quarter it checks red, even if a later one passes.
 
@@ -65,7 +85,7 @@ on a parent account:
 
 Both dates are included in the period; `period_start` and `period_end` work too. From the first day
 that an account's documents cover, days that none of them cover are missing data. Documents without
-a period are ignored.
+a period are ignored, and one on a subaccount covers only that subaccount.
 
 ### Unofficial quarters
 
@@ -99,6 +119,8 @@ $ bean-period-status ledger.beancount --since 2024-01-01
 Missing data or balances:
   Assets:Bank:Savings
     2024-Q4  USD balance on or after 2025-01-01
+  Assets:Brokerage
+    2024-Q2  USD in Cash balance on or after 2024-07-01
 Unofficial, without a statement:
   Assets:Bank:Savings
     2024-Q1  statement for 2024-01-01 to 2024-03-31

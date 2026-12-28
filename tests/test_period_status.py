@@ -10,6 +10,8 @@ from beancount_sg.period_status import (
     account_periods,
     gaps,
     is_uncategorized,
+    merged,
+    row_accounts,
 )
 from beancount_sg.period_status.cli import main
 
@@ -81,6 +83,176 @@ def test_gaps():
         days(10, 12),
         days(15, 20),
     ]
+
+
+def test_merged():
+    def days(start, end):
+        return Days(datetime.date(2024, 1, start), datetime.date(2024, 1, end))
+
+    assert merged([days(10, 12), days(1, 4), days(2, 3), days(4, 6)]) == [days(1, 6), days(10, 12)]
+
+
+def rows(*opens):
+    """The row of each account, opened with metadata such as ``tracked``."""
+    keys = {"tracked": "fava-uptodate-indication", "row": "period-status"}
+    text = ""
+    for line in opens:
+        account, *meta = line.split()
+        text += f"2024-01-01 open {account}\n"
+        for item in sorted(meta):  # the currency first
+            key, value = item.split("=")
+            if key == "currency":
+                text = f"{text[:-1]} {value}\n"
+            else:
+                text += f"  {keys[key]}: {value}\n"
+    entries, errors, _ = loader.load_string(text)
+    assert not errors
+    return row_accounts(entries)
+
+
+def test_subaccounts_belong_to_the_tracked_accounts_row():
+    assert rows(
+        "Assets:Brokerage tracked=TRUE",
+        "Assets:Brokerage:VTI tracked=TRUE",  # as uptodate_subaccounts adds
+        "Assets:Brokerage:Cash:Sweep",
+        "Assets:BrokerageOther",
+        "Assets:House",
+    ) == dict.fromkeys(
+        ["Assets:Brokerage", "Assets:Brokerage:VTI", "Assets:Brokerage:Cash:Sweep"],
+        "Assets:Brokerage",
+    )
+
+
+def test_subaccounts_can_opt_out():
+    assert rows(
+        "Assets:Plan tracked=TRUE",
+        "Assets:Plan:Unvested tracked=FALSE",
+        "Assets:Plan:Unvested:VTI",
+        "Assets:Plan:Unvested:Bonds tracked=TRUE",
+    ) == {
+        "Assets:Plan": "Assets:Plan",
+        "Assets:Plan:Unvested:Bonds": "Assets:Plan:Unvested:Bonds",
+    }
+
+
+def test_currency_subaccounts_belong_to_their_parents_row():
+    assert rows(
+        "Assets:Wise:EUR tracked=TRUE currency=EUR",
+        "Assets:Wise:USD tracked=TRUE currency=USD",
+        "Assets:Wise:Jar tracked=TRUE currency=USD",
+        "Assets:Wise:GBP currency=GBP",
+        "Assets:CHF tracked=TRUE currency=CHF",  # not under Assets itself
+    ) == {
+        "Assets:Wise:EUR": "Assets:Wise",
+        "Assets:Wise:USD": "Assets:Wise",
+        "Assets:Wise:Jar": "Assets:Wise:Jar",
+        "Assets:CHF": "Assets:CHF",
+    }
+
+
+def test_period_status_metadata_overrides_the_rows():
+    assert rows(
+        "Assets:Bank tracked=TRUE row=FALSE",
+        "Assets:Bank:Checking tracked=TRUE",
+        "Assets:Bank:Savings tracked=TRUE",
+        "Assets:Bank:Savings:Bonds row=TRUE",
+        "Assets:Bank:EUR tracked=TRUE currency=EUR",
+        "Assets:Cash tracked=TRUE row=FALSE",
+        "Assets:Untracked row=TRUE",
+    ) == {
+        name: name
+        for name in [
+            "Assets:Bank:Checking",
+            "Assets:Bank:EUR",
+            "Assets:Bank:Savings",
+            "Assets:Bank:Savings:Bonds",
+            "Assets:Untracked",
+        ]
+    }
+
+
+BROKERAGE = """
+2024-01-01 open Assets:Broker
+  fava-uptodate-indication: TRUE
+2024-01-01 open Assets:Broker:VTI VTI
+2024-01-01 open Assets:Broker:Cash USD
+2024-01-10 * "Opening"
+  Assets:Broker:VTI  3 VTI
+  Assets:Broker:Cash  50 USD
+  Equity:Opening  -3 VTI
+  Equity:Opening  -50 USD
+"""
+
+
+def test_a_row_needs_each_subaccounts_balances():
+    found = periods(
+        BROKERAGE
+        + """
+2024-04-01 balance Assets:Broker:VTI  3 VTI
+2024-07-01 balance Assets:Broker:VTI  2 VTI
+2024-07-01 balance Assets:Broker:Cash  50 USD
+2024-10-01 balance Assets:Broker:VTI  3 VTI
+2024-10-01 balance Assets:Broker  50 USD
+"""
+    )
+    assert list(found) == ["Assets:Broker"]
+    first, second, third = found["Assets:Broker"].values()
+    assert first.missing == ("USD in Cash balance on or after 2024-04-01",)
+    assert second.failing == ("balance of VTI on 2024-07-01 fails by 1 VTI",)
+    assert second.missing == ()
+    assert third.status is Status.COMPLETE  # the parent's balance checks the cash
+
+
+def test_a_subaccount_closed_at_zero_needs_no_balance():
+    found = periods(
+        BROKERAGE
+        + """
+2024-04-01 balance Assets:Broker:Cash  50 USD
+2024-04-15 * "Transfer out"
+  Assets:Broker:VTI  -3 VTI
+  Equity:Opening
+2024-04-16 close Assets:Broker:VTI
+"""
+    )["Assets:Broker"]
+    assert found["2024-Q1"].status is Status.COMPLETE
+    assert found["2024-Q2"].missing == ("USD in Cash balance on or after 2024-07-01",)
+
+
+def test_a_transfer_within_a_row_is_one_transaction_to_review():
+    found = periods(
+        BROKERAGE
+        + """
+2024-02-01 ! "Sweep"
+  Assets:Broker  10 USD
+  Assets:Broker:Cash  -10 USD
+2024-04-01 balance Assets:Broker  50 USD
+2024-04-01 balance Assets:Broker:VTI  3 VTI
+"""
+    )["Assets:Broker"]
+    assert found["2024-Q1"].status is Status.REVIEW
+    assert found["2024-Q1"].review == ("1 transaction flagged !",)
+
+
+def test_a_subaccounts_documents_cover_only_itself(tmp_path):
+    found = periods(
+        BROKERAGE
+        + document(tmp_path, "2024-01-01", "2024-03-31", account="Assets:Broker:Cash")
+        + document(tmp_path, "2024-01-01", "2024-01-31", account="Assets:Broker:VTI")
+    )["Assets:Broker"]
+    assert found["2024-Q1"].missing[0] == "data for 2024-02-01 to 2024-03-31"
+
+
+def test_an_untracked_parents_balance_checks_its_currency_subaccounts():
+    found = periods("""
+2024-01-01 open Assets:Wise
+2024-01-01 open Assets:Wise:EUR EUR
+  fava-uptodate-indication: TRUE
+2024-01-10 * "Opening"
+  Assets:Wise:EUR  5 EUR
+  Equity:Opening
+2024-04-01 balance Assets:Wise  5 EUR
+""")
+    assert found["Assets:Wise"]["2024-Q1"].status is Status.COMPLETE
 
 
 def test_only_tracked_accounts_and_ended_quarters():

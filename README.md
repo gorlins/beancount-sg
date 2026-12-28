@@ -173,9 +173,9 @@ oldest of the balance dates. [Docs](docs/fava/update-status.md)
 2020-01-01 custom "fava-extension" "beancount_sg.ext.period_status"
 ```
 
-A "Period Status" grid of the accounts with Fava's `fava-uptodate-indication` by quarter, showing
-which are complete, need review, or are missing data or a balance, and which are covered only by a
-feed such as Plaid. The `bean-period-status` command lists what to download next, without Fava.
+A "Period Status" grid by quarter of the accounts with Fava's `fava-uptodate-indication`, each with
+its subaccounts, showing which are complete, need review, or are missing data or a balance, and
+which are covered only by a feed such as Plaid. The `bean-period-status` command lists what to download next, without Fava.
 [Docs](docs/fava/period-status.md)
 
 ### `beancount_sg.ext.travel`
