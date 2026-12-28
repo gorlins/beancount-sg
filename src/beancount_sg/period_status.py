@@ -97,8 +97,12 @@ class Days:
     end: datetime.date
 
     def __str__(self) -> str:
+        """In Fava's time filter syntax, e.g. ``2024-Q1`` or ``2024-01-18 - 2024-02-17``."""
+        period = Period.of(self.start)
+        if self == Days(period.start, period.end):
+            return str(period)
         last = self.end - ONE_DAY
-        return f"{self.start}" if last == self.start else f"{self.start} to {last}"
+        return f"{self.start}" if last == self.start else f"{self.start} - {last}"
 
 
 @dataclass(frozen=True, order=True)
