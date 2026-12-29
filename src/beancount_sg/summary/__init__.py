@@ -26,8 +26,8 @@ liability lines Fannie Mae's mortgage application (Form 1003) mostly shares.
 - **Closed accounts**: with their institutions, owners, the last 4 digits of
   their numbers and dates, so they're recognized if they turn up.
 
-A subaccount for a single currency or commodity, named for it (e.g.
-``Assets:Wise:EUR`` or ``Assets:Brokerage:VTI``), is bookkeeping rather than an
+A subaccount limited to a single currency or commodity, and named for it (e.g.
+``open Assets:Wise:EUR EUR`` or ``open Assets:Brokerage:VTI VTI``), is bookkeeping rather than an
 account of its own, so it's counted as part of its parent (see `roll_up`).
 
 An account's line is declared with ``asset-type`` or ``liability-type`` metadata
@@ -58,7 +58,7 @@ from beancount.core.inventory import Inventory
 from beancount.parser.options import get_account_types
 
 from beancount_sg.cash_flow_roles import CASH, ROLE_KEY, Role, account_roles
-from beancount_sg.currency_accounts import currencies_by_account, currency_subaccounts
+from beancount_sg.currency_accounts import currency_subaccounts
 
 # Metadata on an account's open directive (the first four, or a parent's).
 INSTITUTION_KEY, OWNER_KEY = "institution", "owner"
@@ -357,19 +357,21 @@ def _rolled_up(entries: Sequence[Directive], account_types: AccountTypes) -> dic
     commodity it holds, e.g. a house's) is left apart, to stay on that line.
     """
     lines = commodity_lines(entries)
-    held = currencies_by_account(entries)
     apart = {
         entry.account
         for entry in entries
         if isinstance(entry, Open)
-        and (ASSET_TYPE_KEY in entry.meta or LIABILITY_TYPE_KEY in entry.meta)
+        and (
+            ASSET_TYPE_KEY in entry.meta
+            or LIABILITY_TYPE_KEY in entry.meta
+            or not lines.keys().isdisjoint(entry.currencies or ())
+        )
     }
     return {
         name: parent
         for name, parent in currency_subaccounts(entries).items()
         if get_account_type(name) in (account_types.assets, account_types.liabilities)
         and name not in apart
-        and lines.keys().isdisjoint(held[name])
     }
 
 
@@ -411,8 +413,7 @@ def roll_up(entries: Iterable[Directive], account_types: AccountTypes) -> list[D
     closes = {entry.account: entry for entry in entries if isinstance(entry, Close)}
     subaccounts: dict[str, list[Open]] = defaultdict(list)
     for name in parents:
-        if name in opens:
-            subaccounts[target(name)].append(opens[name])
+        subaccounts[target(name)].append(opens[name])
     posted = {
         p.account for entry in entries if isinstance(entry, Transaction) for p in entry.postings
     }

@@ -323,7 +323,7 @@ CURRENCY_SUBACCOUNTS = """
   account-number: "9876"
 2020-01-01 open Assets:Brokerage:USD USD
   cash-flow-role: "cash"
-2020-01-01 open Assets:Brokerage:VTI
+2020-01-01 open Assets:Brokerage:VTI VTI
 2020-01-01 open Assets:Brokerage:BRK-B BRK.B
 2020-01-01 open Assets:Brokerage:XYZ XYZ
 

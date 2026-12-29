@@ -263,8 +263,9 @@ uses, plus inheritance by subaccounts and `financing` for debt-payment accounts 
 
 ### `beancount_sg.currency_accounts`
 
-Which accounts are a single currency's or commodity's part of their parent, by name, e.g.
-`Assets:Wise:EUR` or `Assets:Brokerage:VTI` (and `BRK-B` for `BRK.B`). Used by the Financial
+Which accounts are a single currency's or commodity's part of their parent, being limited
+to it on their `open` directive and named for it, e.g. `open Assets:Wise:EUR EUR` or
+`open Assets:Brokerage:BRK-B BRK.B`. Used by the Financial
 Summary, Period Status and `close_positions`.
 
 ### `beancount_sg.ext.echarts`
