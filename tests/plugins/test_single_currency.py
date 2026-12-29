@@ -105,31 +105,34 @@ def test_posting_in_another_currency_is_an_error():
 """)
 
 
-def test_opens_with_the_right_currency_are_accepted():
+def test_opens_with_currencies_are_left_alone():
     assert (
         error_messages(
             HEADER
             + """
-2020-01-01 open Assets:Checking USD
+2020-01-01 commodity BRK.B
 2020-01-01 open Assets:Brokerage:VTI VTI
+2020-01-01 open Assets:Brokerage:BRK-B BRK.B
+2020-01-01 open Assets:Wise:EUR EUR, USD
+2020-01-01 open Assets:Checking USD, EUR
+2020-01-01 open Assets:Savings EUR
+2020-01-01 open Income:Dividends:VTI USD
 """
         )
         == []
     )
 
 
-def test_opens_with_other_currencies_are_errors():
+def test_opens_named_for_a_currency_they_do_not_list_are_errors():
     assert error_messages(
         HEADER
         + """
 2020-01-01 open Assets:Brokerage:VTI USD
-2020-01-01 open Assets:Checking USD, EUR
-2020-01-01 open Assets:Savings EUR
+2020-01-01 open Assets:Wise:EUR USD, VTI
 """
     ) == [
-        "Assets:Brokerage:VTI should be limited to VTI, not USD",
-        "Assets:Checking should be limited to USD, not USD, EUR",
-        "Assets:Savings should be limited to USD, not EUR",
+        "Assets:Brokerage:VTI is named for VTI, but is limited to USD",
+        "Assets:Wise:EUR is named for EUR, but is limited to USD, VTI",
     ]
 
 

@@ -1,8 +1,9 @@
-"""Limit every account to a single currency.
+"""Limit accounts to a single currency, unless their ``open`` says otherwise.
 
-An account is limited to the ledger's main operating currency, i.e. the first
-``operating_currency`` option, unless it's an asset account whose last component
-is exactly the name of a declared commodity, which is limited to that commodity:
+An account opened without a currency is limited to the ledger's main operating
+currency, i.e. the first ``operating_currency`` option, unless it's an asset
+account whose last component is exactly the name of a declared commodity, which
+is limited to that commodity:
 
     option "operating_currency" "USD"
     2020-01-01 commodity VTI
@@ -13,8 +14,11 @@ is exactly the name of a declared commodity, which is limited to that commodity:
 
 This plugin adds the currency to each ``open`` directive without one, and
 Beancount then reports any posting or balance in another currency, as if the
-ledger had said ``open Assets:Checking USD``. An ``open`` that lists any other
-currency, or several, is an error and is left as it is.
+ledger had said ``open Assets:Checking USD``.
+
+An ``open`` that already lists one or more currencies is left as it is. It's
+reported as a likely mistake if the account is an asset account named for a
+declared commodity that isn't among them, e.g. ``open Assets:Brokerage:VTI USD``.
 
 A commodity is declared by a ``commodity`` directive, whatever its date. The
 ledger needs an ``operating_currency``; without one, that's the only error and
@@ -58,7 +62,7 @@ class SingleCurrencyError(NamedTuple):
 def single_currency(
     entries: list[Directive], options_map: dict[str, Any]
 ) -> tuple[list[Directive], list[BeancountError]]:
-    """Limit each open without currencies to its one currency; report opens with others."""
+    """Limit each open without currencies to one; report opens that contradict their name."""
     if not options_map["operating_currency"]:
         meta = new_metadata(options_map.get("filename") or "<single_currency>", 0)
         message = "single_currency requires the operating_currency option"
@@ -71,27 +75,25 @@ def single_currency(
     errors: list[BeancountError] = []
     for entry in entries:
         if isinstance(entry, Open):
-            currency = account_currency(entry.account, main_currency, commodities, assets)
+            named_for = named_commodity(entry.account, commodities, assets)
             if not entry.currencies:
-                entry = entry._replace(currencies=[currency])
-            elif set(entry.currencies) != {currency}:
+                entry = entry._replace(currencies=[named_for or main_currency])
+            elif named_for and named_for not in entry.currencies:
                 message = (
-                    f"{entry.account} should be limited to {currency}, "
-                    f"not {', '.join(entry.currencies)}"
+                    f"{entry.account} is named for {named_for}, "
+                    f"but is limited to {', '.join(entry.currencies)}"
                 )
                 errors.append(SingleCurrencyError(entry.meta, message, entry))
         new_entries.append(entry)
     return new_entries, errors
 
 
-def account_currency(
-    account: str, main_currency: str, commodities: Set[str], assets: str = "Assets"
-) -> str:
-    """The one currency an account should hold.
+def named_commodity(account: str, commodities: Set[str], assets: str = "Assets") -> str | None:
+    """The commodity that an asset account's last component is exactly the name of, if any.
 
     ``assets`` is the root of asset accounts, as the ledger can rename it.
     """
     leaf = account_lib.leaf(account)
     if leaf in commodities and account_types.is_account_type(assets, account):
         return leaf
-    return main_currency
+    return None

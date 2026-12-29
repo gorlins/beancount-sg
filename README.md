@@ -121,11 +121,12 @@ trip tag such as `#new-york-city-2024`.
 plugin "beancount_sg.plugins.single_currency"
 ```
 
-Limits every account to a single currency: the commodity an asset account is named for, if its last
-component is exactly a declared commodity (e.g. `Assets:Brokerage:VTI`), otherwise the first
-`operating_currency`. Fills in `open` directives without a currency, so Beancount reports postings
-in any other, with an error for those that list a different one or several. List it after any plugins
-that open accounts, such as `auto_accounts`.
+Limits each account opened without a currency to a single one: the commodity an asset account is
+named for, if its last component is exactly a declared commodity (e.g. `Assets:Brokerage:VTI`),
+otherwise the first `operating_currency`. Beancount then reports postings in any other. An `open` that
+lists currencies is left alone, with an error if the account is named for a commodity not among them
+(e.g. `open Assets:Brokerage:VTI USD`). List it after any plugins that open accounts, such as
+`auto_accounts`.
 
 ## Fava extensions
 
