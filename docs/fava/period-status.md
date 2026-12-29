@@ -155,6 +155,11 @@ There's a row per account and a column per period, oldest to newest. A grid too 
 the latest period; scroll left for earlier ones. Hover over a cell for the reasons for its status,
 or click it for the account's transactions in that period.
 
+Each period's header has the color of the worst status among the accounts open in it, so it's only
+green once all of them are complete, and each year's has that of the worst of its periods shown. From
+worst to best, that's failing, missing, needs review, then complete, and dashed (unofficial) is worse
+than not. Hover over a header for which accounts have that status.
+
 The dot by an account is Fava's own up-to-date indicator for it, as on its account page. As there, it
 doesn't include subaccounts.
 

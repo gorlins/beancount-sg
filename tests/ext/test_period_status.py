@@ -1,10 +1,13 @@
+import datetime
 import html
 import re
 
 import pytest
 from fava.application import create_app
+from fava.util.date import DateRange
 
-from beancount_sg.ext.period_status import uncategorized_accounts
+from beancount_sg.ext.period_status import Header, header, uncategorized_accounts
+from beancount_sg.ext.period_status.periods import AccountPeriod, AccountPeriods, Status
 
 EXTENSION = '2020-01-01 custom "fava-extension" "beancount_sg.ext.period_status"'
 LEDGER = """
@@ -53,9 +56,17 @@ def cells(body, account):
     return [(classes, html.unescape(tooltip)) for classes, tooltip in found]
 
 
+def headers(body):
+    """The name, classes, and tooltip of each year's and period's header."""
+    found = re.findall(
+        r'<th class="ps-header ([^"]*)"[^>]*?title="([^"]*)">([^<]*)</th>', body, re.DOTALL
+    )
+    return [(name, classes, html.unescape(tooltip)) for classes, tooltip, name in found]
+
+
 def test_grid_is_oldest_to_newest(tmp_path):
     body = page(tmp_path)
-    assert re.findall(r"<th>(Q\d)</th>", body) == ["Q1", "Q2", "Q3", "Q4"]
+    assert [name for name, _, _ in headers(body)] == ["2023", "Q1", "Q2", "Q3", "Q4"]
     assert cells(body, "Assets:Checking") == [
         (
             "ps-complete ps-unofficial",
@@ -68,6 +79,40 @@ def test_grid_is_oldest_to_newest(tmp_path):
     old = [classes for classes, _ in cells(body, "Assets:Old")]
     assert old == ["ps-not-open", "ps-not-open", "ps-complete", "ps-not-open"]
     assert "Assets:Untracked</a>" not in body
+
+
+def test_headers_have_the_worst_status_of_open_accounts(tmp_path):
+    missing = "missing\nAssets:Checking"
+    assert headers(page(tmp_path)) == [
+        ("2023", "ps-missing", f"2023: {missing}"),
+        ("Q1", "ps-complete ps-unofficial", "Q1: complete (unofficial)\nAssets:Checking"),
+        ("Q2", "ps-complete", "Q2: complete"),
+        ("Q3", "ps-missing", f"Q3: {missing}"),  # though Assets:Old is complete
+        ("Q4", "ps-missing", f"Q4: {missing}"),
+    ]
+    # A year's header is for the periods shown.
+    assert headers(page(tmp_path, query="?time=2023-Q2")) == [
+        ("2023", "ps-complete", "2023: complete"),
+        ("Q2", "ps-complete", "Q2: complete"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("statuses", "worst", "accounts"),
+    [
+        ([Status.COMPLETE, Status.REVIEW, Status.NOT_OPEN], Status.REVIEW, ("B",)),
+        ([Status.MISSING, Status.REVIEW, Status.MISSING], Status.MISSING, ("A", "C")),
+        ([Status.MISSING, Status.FAILING, Status.COMPLETE], Status.FAILING, ("B",)),
+        ([Status.NOT_OPEN, Status.NOT_OPEN, Status.NOT_OPEN], Status.NOT_OPEN, ()),
+    ],
+)
+def test_worst_status(statuses, worst, accounts):
+    days = DateRange(datetime.date(2023, 1, 1), datetime.date(2023, 4, 1))
+    rows = [
+        AccountPeriods(name, (AccountPeriod(days, status),))
+        for name, status in zip("ABC", statuses, strict=True)
+    ]
+    assert header("Q1", rows, [0]) == Header("Q1", worst, False, accounts)
 
 
 def test_accounts_have_favas_indicator(tmp_path):
