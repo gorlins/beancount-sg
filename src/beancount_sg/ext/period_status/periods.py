@@ -7,8 +7,9 @@ their ``open`` directive, as in the Update Status report, and:
 - An account under a tracked one belongs to its row, tracked or not, e.g. every
   security under a brokerage account. One that sets the metadata to ``FALSE`` is
   left out, with its own subaccounts.
-- An account named for the one currency it's opened with belongs to its parent's row, even if only the
-  subaccounts are tracked, e.g. ``Assets:Wise:EUR`` and ``Assets:Wise:USD``.
+- An account named for the one currency it's opened with belongs to its
+  parent's row, even if only the subaccounts are tracked, e.g. ``Assets:Wise:EUR``
+  and ``Assets:Wise:USD``.
 - ``period-status`` metadata overrides this: ``TRUE`` gives an account a row of its
   own, and ``FALSE`` doesn't. If it's ``FALSE`` on a tracked parent, e.g. a bank,
   its tracked subaccounts have their own rows.

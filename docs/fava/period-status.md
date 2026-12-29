@@ -139,7 +139,8 @@ Add Fava's `fava-uptodate-indication` metadata to the account's `open` directive
   tracked itself or not, e.g. each security under a brokerage account. To leave a subaccount out,
   set its `fava-uptodate-indication` to `FALSE`.
 - **Currency subaccounts share their parent's row,** even if the parent isn't tracked:
-  `Assets:Wise:EUR` and `Assets:Wise:USD`, each opened with only that currency, are one `Assets:Wise` row.
+  `Assets:Wise:EUR` and `Assets:Wise:USD`, each opened with only that currency, are one
+  `Assets:Wise` row.
 - **`period-status` metadata overrides this.** `TRUE` gives an account a row of its own, even if
   it's under a tracked one or isn't tracked, and `FALSE` doesn't. For example, for a bank whose
   accounts each get statements, tracked through `uptodate_subaccounts`:
