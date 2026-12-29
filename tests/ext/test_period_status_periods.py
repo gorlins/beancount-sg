@@ -584,7 +584,17 @@ def test_feed_balances_are_unofficial():
         ("2024-03-statement.pdf", "2024-03"),
         ("2024-01-18 - 2024-02-17.pdf", "2024-01-18 - 2024-02-17"),
         ("2024-03-31.statement.pdf", None),  # the document's date
-        ("2024.1099.pdf", None),
+        ("2024.statement.pdf", "2024"),
+        ("2024-statement.pdf", "2024"),
+        ("2023.statement.pdf", "2023"),  # the year before the document's date
+        ("2022.statement.pdf", None),
+        ("1099.form.pdf", None),
+        ("2024-01 - 2024-12.statement.pdf", "2024-01 - 2024-12"),
+        ("2024-Q1 - 2024-Q4.pdf", "2024-Q1 - 2024-Q4"),
+        ("2023-H2 - 2024-H1.pdf", "2023-H2 - 2024-H1"),
+        ("2023 - 2024.pdf", "2023 - 2024"),
+        ("2024-01 - 2024-13.pdf", None),
+        ("2024-W05.pdf", None),
         ("2024-13.pdf", None),
         ("2024-Q1a.pdf", None),
         ("2024-H3.pdf", None),
@@ -631,6 +641,12 @@ def test_a_half_years_file_covers_both_quarters():
         Status.COMPLETE,
         Status.MISSING,
     ]
+
+
+@pytest.mark.parametrize("name", ["2024.statement.pdf", "2024-01 - 2024-12.statement.pdf"])
+def test_a_years_file_covers_all_its_quarters(name):
+    found = checking(BALANCES + document(None, name=f"/{name}"), covered=False)
+    assert [status.status for status in found.values()] == [Status.COMPLETE] * 3
 
 
 def test_unreadable_periods_are_reported_and_ignored():
