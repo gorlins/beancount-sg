@@ -16,6 +16,7 @@ whatever Fava's filters, but the time filter picks which periods are shown.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from itertools import groupby
 
 from fava.application import url_for
@@ -38,6 +39,47 @@ from .periods import (
 )
 
 CONFIG_KEYS = {"uncategorized_accounts"}
+
+
+@dataclass(frozen=True)
+class Header:
+    """A year's or period's header, with the worst status of the accounts open in it."""
+
+    name: str
+    status: Status
+    unofficial: bool
+    # The accounts with that status.
+    accounts: tuple[str, ...]
+
+    @property
+    def tooltip(self) -> str:
+        """The status, and the accounts to look at if it isn't complete and official."""
+        if self.status is Status.NOT_OPEN:
+            return f"{self.name}: no accounts open"
+        unofficial = " (unofficial)" if self.unofficial else ""
+        named = self.unofficial or self.status is not Status.COMPLETE
+        return "\n".join(
+            [f"{self.name}: {self.status.value}{unofficial}", *(self.accounts if named else ())]
+        )
+
+
+def header(name: str, accounts: list[AccountPeriods], periods: list[int]) -> Header:
+    """The header for the periods at some indexes: the worst status in any of them.
+
+    Between equal statuses, unofficial is worse.
+    """
+    order = list(Status)
+    found = [
+        ((order.index(status.status), status.unofficial), account.account)
+        for account in accounts
+        for status in (account.periods[index] for index in periods)
+        if status.status is not Status.NOT_OPEN
+    ]
+    if not found:
+        return Header(name, Status.NOT_OPEN, False, ())
+    worst = max(rank for rank, _ in found)
+    names = dict.fromkeys(account for rank, account in found if rank == worst)
+    return Header(name, order[worst[0]], worst[1], tuple(names))
 
 
 def uncategorized_accounts(config: object) -> list[str] | None:
@@ -108,13 +150,20 @@ class PeriodStatus(FavaExtensionBase):
         return document_errors(self.ledger.all_entries, period_parser(self.ledger))
 
     @staticmethod
-    def years(accounts: list[AccountPeriods]) -> list[tuple[int, list[str]]]:
-        """The names of the grid's periods within each year, e.g. ``Q1``, by year."""
+    def years(accounts: list[AccountPeriods]) -> list[tuple[Header, list[Header]]]:
+        """The headers of the grid's years, each with those of its periods, e.g. ``Q1``."""
         starts = [status.period.begin for status in accounts[0].periods]
-        return [
-            (year, [PERIOD.format_date(start).removeprefix(f"{year}-") for start in group])
-            for year, group in groupby(starts, lambda start: start.year)
-        ]
+        found = []
+        for year, group in groupby(range(len(starts)), lambda index: starts[index].year):
+            indexes = list(group)
+            periods = [
+                header(
+                    PERIOD.format_date(starts[index]).removeprefix(f"{year}-"), accounts, [index]
+                )
+                for index in indexes
+            ]
+            found.append((header(str(year), accounts, indexes), periods))
+        return found
 
     @staticmethod
     def tooltip(status: AccountPeriod) -> str:

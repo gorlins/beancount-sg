@@ -109,6 +109,8 @@ def period_of(date: datetime.date) -> DateRange:
 
 
 class Status(enum.Enum):
+    """An account's status in a period, from best to worst, if it was open."""
+
     COMPLETE = "complete"
     REVIEW = "review"  # balanced and covered, but not clean
     MISSING = "missing"  # no balance, or no document for part of it
