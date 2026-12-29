@@ -78,11 +78,10 @@ REVIEW_FLAG = "!"
 # The Document metadata key for the period it covers.
 PERIOD_KEY = "period"
 
-# A period at the start of a file name: a range of dates, a half-year, a quarter or a month.
-FILE_PERIOD = re.compile(
-    r"(\d{4}-\d{2}-\d{2} - \d{4}-\d{2}-\d{2}"
-    r"|\d{4}-(H[12]|Q[1-4]|(0[1-9]|1[0-2])(?!-\d)))(?![0-9A-Za-z])"
-)
+# A date or period at the start of a file name, or a range between two. What follows can't be
+# more of one, so that a mistyped one (``2024-Q5``) isn't read as the year it starts with.
+_FILE_PART = r"\d{4}(?:-(?:\d{2}-\d{2}|0[1-9]|1[0-2]|H[12]|Q[1-4]))?"
+FILE_PERIOD = re.compile(rf"({_FILE_PART})( - {_FILE_PART})?(?![0-9A-Za-z]|-\d|-[HQW]\d| - \d)")
 
 # A half-year, which Fava's time filter doesn't have.
 HALF = re.compile(r"(\d{4})-H([12])")
@@ -165,14 +164,23 @@ def document_period(document: Document) -> str | None:
     """The period a document says it covers, in Fava's time filter syntax or a half-year.
 
     That's its ``period`` metadata, e.g. ``"2024-Q1"``, ``"2024-H1"``, ``"2024-03"`` or
-    ``"2024-01-18 - 2024-02-17"``, or else the half-year, quarter, month or range of
-    dates that its file name starts with. A single date in a file name is the document's
-    date, and a year alone is too often something else, such as a tax form.
+    ``"2024-01-18 - 2024-02-17"``, or else the year, half-year, quarter, month or
+    range that its file name starts with. A single date in a file name is the document's
+    date. A year alone only counts if the document is dated in it or the next one, since
+    a name can start with another number, e.g. ``1099.form.pdf``.
     """
     if PERIOD_KEY in document.meta:
         return str(document.meta[PERIOD_KEY])
     match = FILE_PERIOD.match(os.path.basename(document.filename))
-    return match[0] if match else None
+    if not match:
+        return None
+    start, end = match.groups()
+    if not end:
+        if len(start) == len("2024-01-01"):
+            return None
+        if len(start) == len("2024") and document.date.year - int(start) not in (0, 1):
+            return None
+    return match[0]
 
 
 def without_halves(text: str) -> str:

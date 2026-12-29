@@ -82,10 +82,15 @@ period it covers in either way:
   `"2024-03"`, `"2024"`, or a range that includes both its dates. It can also be a half-year,
   `"2024-H1"` or `"2024-H2"`, which Fava's own time filter doesn't have. It must be quoted, since
   Beancount reads `2024-03` as a subtraction. The report lists any it can't read.
-- **The file name,** without that metadata, if it starts with a half-year, a quarter, a month, or a
-  range of dates, e.g. `2024-03.statement.pdf` or `2024-H1.transactions.ofx`. A single date is the
-  document's date, not a period, and a year alone needs metadata, since `2024.1099.pdf` isn't a
-  year's statement.
+- **The file name,** without that metadata, if it starts with a year, a half-year, a quarter, a month,
+  or a range between any of those or two dates, e.g. `2024.statement.pdf`, `2024-03.statement.pdf`,
+  or `2024-01 - 2024-06.statement.pdf`. A single date is the document's date, not a period. A year
+  alone only counts if the document is dated in that year or the next, since a name can start with
+  another number, such as `1099.form.pdf`.
+
+One document can cover several periods: a yearly statement covers all four quarters. Any document
+named for a year does, even a tax form, so give one that isn't a statement a name that doesn't start
+with the year.
 
 A document without a period is ignored. One can be on the account, any subaccount in its row, or a
 parent, since a row is what gets a single statement; give a subaccount with its own statements
