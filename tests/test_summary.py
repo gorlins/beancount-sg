@@ -311,6 +311,114 @@ def test_a_parent_with_its_own_balance_is_listed():
     assert "Assets:Bank" in [item.account for item in open_accounts]
 
 
+CURRENCY_SUBACCOUNTS = """
+2021-01-01 open Assets:Wise:EUR EUR
+  institution: "Wise"
+  account-number: "1111"
+2020-06-01 open Assets:Wise:USD USD
+  institution: "Wise"
+  account-number: "2222"
+2020-01-01 open Assets:Brokerage
+  institution: "Broker"
+  account-number: "9876"
+2020-01-01 open Assets:Brokerage:USD USD
+  cash-flow-role: "cash"
+2020-01-01 open Assets:Brokerage:VTI VTI
+2020-01-01 open Assets:Brokerage:BRK-B BRK.B
+2020-01-01 open Assets:Brokerage:XYZ XYZ
+
+2024-01-02 * "Opening"
+  Assets:Wise:EUR  100 EUR
+  Assets:Wise:USD  50 USD
+  Assets:Brokerage:USD  500 USD
+  Assets:Brokerage:VTI  10 VTI {100 USD}
+  Assets:Brokerage:BRK-B  1 BRK.B {400 USD}
+  Equity:Opening
+2024-01-02 price EUR  1.10 USD
+2024-01-02 price VTI  100 USD
+2024-01-02 price BRK.B  400 USD
+2024-02-01 close Assets:Brokerage:XYZ
+"""
+
+
+def test_currency_subaccounts_are_part_of_their_parent():
+    summary = summary_of(LEDGER + CURRENCY_SUBACCOUNTS)
+    found = {item.account: item for item in summary.open_accounts}
+    assert [name for name in found if name.startswith(("Assets:Wise", "Assets:Brokerage"))] == [
+        "Assets:Brokerage",
+        "Assets:Wise",
+    ]
+    wise, brokerage = found["Assets:Wise"], found["Assets:Brokerage"]
+    # Their institution, as they agree; not a number, as they don't.
+    assert (wise.institution, wise.number, wise.opened) == (
+        "Wise",
+        None,
+        datetime.date(2020, 6, 1),
+    )
+    assert wise.value == {"USD": 160}
+    # On one line, though its dollars are cash.
+    assert (brokerage.line.key, brokerage.number) == ("stocks-bonds", "9876")
+    assert brokerage.value == {"USD": 1900}
+    # A holding sold off isn't a closed account.
+    assert [item.account for item in summary.closed_accounts] == ["Assets:Bank:Old"]
+    assert summary.net_worth == {"USD": 104480 + 160 + 1900}
+
+
+def test_an_account_is_closed_with_its_last_currency_subaccount():
+    ledger = LEDGER + CURRENCY_SUBACCOUNTS + "2024-03-01 close Assets:Wise:EUR\n"
+    found = [item.account for item in summary_of(ledger).open_accounts]
+    assert "Assets:Wise" in found
+    ledger += "2024-04-01 close Assets:Wise:USD\n"
+    closed = {item.account: item.closed for item in summary_of(ledger).closed_accounts}
+    assert closed["Assets:Wise"] == datetime.date(2024, 4, 1)
+
+
+def test_currency_subaccounts_with_their_own_line_stay_apart():
+    ledger = (
+        LEDGER
+        + """
+2020-01-01 commodity MAINST
+  asset-type: "real-estate"
+2020-01-01 open Assets:Holdings:MAINST MAINST
+2020-01-01 open Assets:Holdings:GOLD GOLD
+  asset-type: "personal-property"
+2020-01-01 open Assets:Holdings:VTI VTI
+2020-01-01 open Assets:USD USD
+2024-01-02 * "Opening"
+  Assets:Holdings:MAINST  1 MAINST {200000 USD}
+  Assets:Holdings:VTI  10 VTI {100 USD}
+  Equity:Opening
+"""
+    )
+    found = {item.account: item.line.key for item in summary_of(ledger).open_accounts}
+    assert found["Assets:Holdings:MAINST"] == "real-estate"
+    assert found["Assets:Holdings:GOLD"] == "personal-property"
+    assert "Assets:Holdings:VTI" not in found
+    assert "Assets:USD" in found  # directly under the root
+
+
+def test_bills_on_and_from_currency_subaccounts():
+    ledger = (
+        LEDGER
+        + """
+2020-01-01 open Liabilities:Amex:USD USD
+  bill: "Amex"
+2020-01-01 open Assets:Wise:USD USD
+2020-01-01 open Assets:Wise:EUR EUR
+2024-05-01 * "Card payment, in two currencies"
+  Liabilities:Amex:USD  210 USD
+  Assets:Wise:USD  -100 USD
+  Assets:Wise:EUR  -100 EUR @ 1.10 USD
+"""
+    )
+    [amex] = [bill.payments for bill in summary_of(ledger).bills if bill.name == "Amex"]
+    assert (amex.account, amex.last_amount, amex.paid_from_labels) == (
+        "Liabilities:Amex",
+        {"USD": 210},
+        "Wise",
+    )
+
+
 def test_missing_details():
     assert [item.account for item in summary_of().missing_details] == ["Assets:Home"]
 

@@ -235,6 +235,9 @@
       {% for line in extension.lines if not line.liability %}<code>{{ line.key }}</code>{% if not loop.last %}, {% endif %}{% endfor %};
       the liability types
       {% for line in extension.lines if line.liability %}<code>{{ line.key }}</code>{% if not loop.last %}, {% endif %}{% endfor %}.</li>
+    <li>A subaccount limited to the one currency or commodity it's named for, e.g.
+      <code>open Assets:Wise:EUR EUR</code> or <code>open Assets:Brokerage:VTI VTI</code>, is counted as part of its parent, unless it or its
+      commodity has its own <code>asset-type</code> or <code>liability-type</code>.</li>
     <li>Mark each bill: an expense account, or a loan or card the bill pays, with
       <code>bill: TRUE</code> to use its name, or a name for the reader. Its payments are the
       transactions adding to the account: <pre>2020-01-01 open Expenses:Home:Electric USD

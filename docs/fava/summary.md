@@ -47,6 +47,14 @@ liability lines Fannie Mae's mortgage application (Form 1003) mostly shares.
 - **Closed accounts:** with their institutions, owners, the last 4 digits of their numbers, and
   when they were opened and closed, so they're recognized if a statement or letter turns up.
 
+A subaccount limited to a single currency or commodity on its `open` directive, and named for it,
+e.g. `open Assets:Wise:EUR EUR`, isn't listed on its own but counted as part of its parent:
+`Assets:Wise:EUR` and `Assets:Wise:USD` are one account, `Wise`, and `Assets:Brokerage:VTI` is part
+of `Brokerage`, on one line with its total. The account is closed once all of them are, so a sold holding isn't listed as a closed account. If the parent has no
+institution, owner or number, it takes theirs, if they agree. A subaccount with its own
+[`asset-type` or `liability-type`](#which-line-an-account-is-on), or whose commodity has one, e.g. a
+house, is still listed on its own.
+
 | Assets | Liabilities |
 | --- | --- |
 | Cash on hand and in banks (`cash`) | Credit cards and accounts payable (`credit-cards`) |

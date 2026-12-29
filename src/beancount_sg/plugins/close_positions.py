@@ -45,7 +45,6 @@ import datetime
 import functools
 from typing import Any, NamedTuple
 
-from beancount.core import account as account_lib
 from beancount.core.data import (
     Balance,
     BeancountError,
@@ -58,6 +57,7 @@ from beancount.core.data import (
 from beancount.core.number import ZERO
 
 from beancount_sg.builders import A, B
+from beancount_sg.currency_accounts import is_named_for
 
 from .plugin_helpers import flat_map_transactions
 
@@ -131,7 +131,7 @@ def close_transaction(
             directives.append(B(date, posting.account, A(ZERO, currency), meta=meta))
         # Close the account only if it holds just this commodity.
         if (
-            account_lib.leaf(posting.account) == currency
+            is_named_for(posting.account, currency)
             and posting.account not in closed
             and posting.account not in added_closes
         ):
