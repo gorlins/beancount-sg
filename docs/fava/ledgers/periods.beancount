@@ -81,7 +81,7 @@ option "operating_currency" "USD"
 2024-10-02 balance Assets:Bank:Savings  8000.00 USD
   source: "plaid"
 
-; Brokerage: one row for the account and its holdings, missing one holding's balance
+; Brokerage: one row for the account and its holdings, one of which skips a quarter's balance
 2023-01-02 * "Opening holdings"
   Assets:Brokerage:VTI  10 VTI
   Assets:Brokerage:Cash  500.00 USD
