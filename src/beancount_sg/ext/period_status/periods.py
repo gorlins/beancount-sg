@@ -62,6 +62,7 @@ from beancount.core import account as account_lib
 from beancount.core.data import Balance, Close, Directive, Document, Open, Transaction
 from fava.util.date import ONE_DAY, DateRange, Interval, Quarter, dateranges
 
+from beancount_sg.currency_accounts import currency_subaccounts, is_named_for
 from beancount_sg.plugins.uptodate_subaccounts import META_KEY as UPTODATE_KEY
 
 # The Open metadata key that says whether an account has a row of its own.
@@ -401,7 +402,7 @@ class _Row:
     def _label(self, account: str, currency: str) -> str:
         """A balance's currency, and its subaccount unless that's named for the currency."""
         subaccount = self._relative(account)
-        if not subaccount or account_lib.leaf(account) == currency:
+        if not subaccount or is_named_for(account, currency):
             return currency
         return f"{currency} in {subaccount}"
 
@@ -510,15 +511,9 @@ def row_accounts(entries: Iterable[Directive]) -> dict[str, str]:
 
     See the module's documentation for how rows are chosen.
     """
-    opens: dict[str, Open] = {}
-    currencies: dict[str, set[str]] = defaultdict(set)
-    for entry in entries:
-        if isinstance(entry, Open):
-            opens[entry.account] = entry
-            currencies[entry.account].update(entry.currencies or ())
-        elif isinstance(entry, Transaction):
-            for posting in entry.postings:
-                currencies[posting.account].add(posting.units.currency)
+    entries = list(entries)
+    opens = {entry.account: entry for entry in entries if isinstance(entry, Open)}
+    parents = currency_subaccounts(entries)
 
     rows: dict[str, str | None] = {}
     # Parents sort before their subaccounts.
@@ -534,13 +529,9 @@ def row_accounts(entries: Iterable[Directive]) -> dict[str, str]:
             rows[name] = parent_row
         elif own_row is None and tracked:
             rows[name] = name
-            parent = account_lib.parent(name)
+            parent = parents.get(name)
             # E.g. Assets:Wise:EUR belongs to Assets:Wise, unless that says it isn't a row.
-            if (
-                account_lib.leaf(name) in currencies[name]
-                and account_lib.parent(parent)
-                and (parent not in opens or opens[parent].meta.get(ROW_KEY) is None)
-            ):
+            if parent and (parent not in opens or opens[parent].meta.get(ROW_KEY) is None):
                 rows[name] = parent
         else:
             rows[name] = None

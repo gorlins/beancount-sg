@@ -58,6 +58,7 @@ from beancount.core.inventory import Inventory
 from beancount.parser.options import get_account_types
 
 from beancount_sg.cash_flow_roles import CASH, ROLE_KEY, Role, account_roles
+from beancount_sg.currency_accounts import currencies_by_account, currency_subaccounts
 
 # Metadata on an account's open directive (the first four, or a parent's).
 INSTITUTION_KEY, OWNER_KEY = "institution", "owner"
@@ -349,38 +350,26 @@ def liability_line(
     return LINES["other-liabilities"], "by default"
 
 
-def _currency_accounts(entries: Sequence[Directive], account_types: AccountTypes) -> dict[str, str]:
-    """The asset and liability subaccounts named for a currency they hold, and their parents.
+def _rolled_up(entries: Sequence[Directive], account_types: AccountTypes) -> dict[str, str]:
+    """The asset and liability currency subaccounts to roll up, and their parents.
 
-    Punctuation doesn't matter, as account names can't have all of a currency's:
-    e.g. ``BRK-B`` for ``BRK.B``. One directly under the root, e.g. ``Assets:USD``,
-    has no account to be part of. One with its own line (``asset-type`` or
-    ``liability-type`` on it, or on the commodity it holds, e.g. a house's) is
-    left apart, to stay on that line.
+    One with its own line (``asset-type`` or ``liability-type`` on it, or on the
+    commodity it holds, e.g. a house's) is left apart, to stay on that line.
     """
-
-    def plain(name: str) -> str:
-        return re.sub(r"[^A-Z0-9]", "", name.upper())
-
     lines = commodity_lines(entries)
-    currencies: dict[str, set[str]] = defaultdict(set)
-    apart = set()
-    for entry in entries:
-        if isinstance(entry, Open):
-            currencies[entry.account].update(entry.currencies or ())
-            if ASSET_TYPE_KEY in entry.meta or LIABILITY_TYPE_KEY in entry.meta:
-                apart.add(entry.account)
-        elif isinstance(entry, Transaction):
-            for posting in entry.postings:
-                currencies[posting.account].add(posting.units.currency)
+    held = currencies_by_account(entries)
+    apart = {
+        entry.account
+        for entry in entries
+        if isinstance(entry, Open)
+        and (ASSET_TYPE_KEY in entry.meta or LIABILITY_TYPE_KEY in entry.meta)
+    }
     return {
-        name: account_lib.parent(name)
-        for name, held in currencies.items()
+        name: parent
+        for name, parent in currency_subaccounts(entries).items()
         if get_account_type(name) in (account_types.assets, account_types.liabilities)
-        and len(account_lib.split(name)) > 2
-        and plain(account_lib.leaf(name)) in map(plain, held)
         and name not in apart
-        and lines.keys().isdisjoint(held)
+        and lines.keys().isdisjoint(held[name])
     }
 
 
@@ -408,10 +397,10 @@ def roll_up(entries: Iterable[Directive], account_types: AccountTypes) -> list[D
 
     So ``Assets:Wise:EUR`` and ``Assets:Wise:USD`` are one account, ``Assets:Wise``,
     opened with the first of them (if it isn't itself) and closed with the last.
-    See `_currency_accounts` for which are rolled up.
+    See `_rolled_up` for which are rolled up.
     """
     entries = list(entries)
-    parents = _currency_accounts(entries, account_types)
+    parents = _rolled_up(entries, account_types)
 
     def target(name: str) -> str:
         while name in parents:

@@ -261,6 +261,12 @@ metadata on their `open` directives, or their names: the convention Beancount.io
 uses, plus inheritance by subaccounts and `financing` for debt-payment accounts such as
 `Expenses:CreditCardPayment`.
 
+### `beancount_sg.currency_accounts`
+
+Which accounts are a single currency's or commodity's part of their parent, by name, e.g.
+`Assets:Wise:EUR` or `Assets:Brokerage:VTI` (and `BRK-B` for `BRK.B`). Used by the Financial
+Summary, Period Status and `close_positions`.
+
 ### `beancount_sg.ext.echarts`
 
 [ECharts](https://echarts.apache.org) charts in Fava extension reports, for charts Fava doesn't
