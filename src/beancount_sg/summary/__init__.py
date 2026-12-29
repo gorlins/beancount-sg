@@ -26,6 +26,10 @@ liability lines Fannie Mae's mortgage application (Form 1003) mostly shares.
 - **Closed accounts**: with their institutions, owners, the last 4 digits of
   their numbers and dates, so they're recognized if they turn up.
 
+A subaccount for a single currency or commodity, named for it (e.g.
+``Assets:Wise:EUR`` or ``Assets:Brokerage:VTI``), is bookkeeping rather than an
+account of its own, so it's counted as part of its parent (see `roll_up`).
+
 An account's line is declared with ``asset-type`` or ``liability-type`` metadata
 on its ``open`` directive (or a parent's), e.g. ``asset-type: "real-estate"``; for
 an asset, also on the ``commodity`` directive of what it holds. Otherwise it's
@@ -53,7 +57,7 @@ from beancount.core.data import Close, Commodity, Directive, Open, Transaction
 from beancount.core.inventory import Inventory
 from beancount.parser.options import get_account_types
 
-from beancount_sg.cash_flow_roles import CASH, Role, account_roles
+from beancount_sg.cash_flow_roles import CASH, ROLE_KEY, Role, account_roles
 
 # Metadata on an account's open directive (the first four, or a parent's).
 INSTITUTION_KEY, OWNER_KEY = "institution", "owner"
@@ -345,6 +349,110 @@ def liability_line(
     return LINES["other-liabilities"], "by default"
 
 
+def _currency_accounts(entries: Sequence[Directive], account_types: AccountTypes) -> dict[str, str]:
+    """The asset and liability subaccounts named for a currency they hold, and their parents.
+
+    Punctuation doesn't matter, as account names can't have all of a currency's:
+    e.g. ``BRK-B`` for ``BRK.B``. One directly under the root, e.g. ``Assets:USD``,
+    has no account to be part of. One with its own line (``asset-type`` or
+    ``liability-type`` on it, or on the commodity it holds, e.g. a house's) is
+    left apart, to stay on that line.
+    """
+
+    def plain(name: str) -> str:
+        return re.sub(r"[^A-Z0-9]", "", name.upper())
+
+    lines = commodity_lines(entries)
+    currencies: dict[str, set[str]] = defaultdict(set)
+    apart = set()
+    for entry in entries:
+        if isinstance(entry, Open):
+            currencies[entry.account].update(entry.currencies or ())
+            if ASSET_TYPE_KEY in entry.meta or LIABILITY_TYPE_KEY in entry.meta:
+                apart.add(entry.account)
+        elif isinstance(entry, Transaction):
+            for posting in entry.postings:
+                currencies[posting.account].add(posting.units.currency)
+    return {
+        name: account_lib.parent(name)
+        for name, held in currencies.items()
+        if get_account_type(name) in (account_types.assets, account_types.liabilities)
+        and len(account_lib.split(name)) > 2
+        and plain(account_lib.leaf(name)) in map(plain, held)
+        and name not in apart
+        and lines.keys().isdisjoint(held)
+    }
+
+
+def _rolled_up_meta(own: Mapping[str, object], subaccounts: Sequence[Open]) -> dict[str, object]:
+    """An account's metadata, with what its currency subaccounts say where it says nothing.
+
+    Where they differ, it's left out, except that one marked as a bill makes the
+    account one. A cash-flow role has to be all of theirs: a brokerage isn't cash
+    because its dollars are.
+    """
+    meta = dict(own)
+    for key in (INSTITUTION_KEY, OWNER_KEY, ACCOUNT_NUMBER_KEY, BILL_KEY, ROLE_KEY):
+        values = [entry.meta[key] for entry in subaccounts if key in entry.meta]
+        if key in meta or not values:
+            continue
+        if key == ROLE_KEY and len(values) < len(subaccounts):
+            continue
+        if key == BILL_KEY or all(value == values[0] for value in values):
+            meta[key] = values[0]
+    return meta
+
+
+def roll_up(entries: Iterable[Directive], account_types: AccountTypes) -> list[Directive]:
+    """The entries with each currency subaccount's postings, ``open`` and ``close`` on its parent.
+
+    So ``Assets:Wise:EUR`` and ``Assets:Wise:USD`` are one account, ``Assets:Wise``,
+    opened with the first of them (if it isn't itself) and closed with the last.
+    See `_currency_accounts` for which are rolled up.
+    """
+    entries = list(entries)
+    parents = _currency_accounts(entries, account_types)
+
+    def target(name: str) -> str:
+        while name in parents:
+            name = parents[name]
+        return name
+
+    opens = {entry.account: entry for entry in entries if isinstance(entry, Open)}
+    closes = {entry.account: entry for entry in entries if isinstance(entry, Close)}
+    subaccounts: dict[str, list[Open]] = defaultdict(list)
+    for name in parents:
+        if name in opens:
+            subaccounts[target(name)].append(opens[name])
+    posted = {
+        p.account for entry in entries if isinstance(entry, Transaction) for p in entry.postings
+    }
+
+    found: list[Directive] = []
+    for entry in entries:
+        if isinstance(entry, Transaction):
+            postings = [p._replace(account=target(p.account)) for p in entry.postings]
+            found.append(entry._replace(postings=postings))
+        elif not (
+            isinstance(entry, Open | Close)
+            and (entry.account in parents or entry.account in subaccounts)
+        ):
+            found.append(entry)
+    for name, subs in subaccounts.items():
+        own = opens.get(name)
+        first = min([own, *subs] if own else subs, key=lambda entry: entry.date)
+        meta = _rolled_up_meta(own.meta if own else {}, subs)
+        found.append(Open(meta, first.date, name, None, None))
+        # An account opened only to group its subaccounts is closed when they are.
+        members = [entry.account for entry in subs]
+        if name in posted or name in closes:
+            members.append(name)
+        if all(member in closes for member in members):
+            last = max((closes[member] for member in members), key=lambda entry: entry.date)
+            found.append(last._replace(account=name))
+    return found
+
+
 def _matching_path(account: str, root: str) -> str:
     """The account's path under another root, e.g. Liabilities:Home for Assets:Home."""
     return account_lib.join(root, *account_lib.split(account)[1:])
@@ -462,7 +570,7 @@ def payments(
                     sources.append(posting.account)
             payment.last_paid = txn.date
             payment.last_amount = dict(paid)
-            payment.paid_from = sources
+            payment.paid_from = list(dict.fromkeys(sources))
             if txn.date > today - ONE_YEAR:
                 payment.count += 1
                 _add(payment.yearly, paid)
@@ -602,7 +710,7 @@ def summarize(
 ) -> Summary:
     """The summary of a ledger's entries (e.g. from `beancount.loader.load_file`) on a date."""
     account_types = get_account_types(options)
-    entries = [entry for entry in entries if entry.date <= date]
+    entries = roll_up((entry for entry in entries if entry.date <= date), account_types)
     currencies = options["operating_currency"]
     currency = currencies[0] if currencies else None
     values, totals = values_by_account(entries, currency, prices.build_price_map(entries), date)
