@@ -29,20 +29,22 @@ def error_messages(ledger: str) -> list[str]:
     return [error.message for error in errors]
 
 
-def test_accounts_are_limited_to_the_first_operating_currency():
+def test_asset_accounts_are_limited_to_the_first_operating_currency():
     assert currencies("""
 2020-01-01 open Assets:Checking
+2020-01-01 open Assets:Bank:Savings
+""") == {"Assets:Checking": ["USD"], "Assets:Bank:Savings": ["USD"]}
+
+
+def test_other_account_types_are_not_limited():
+    limited = currencies("""
 2020-01-01 open Liabilities:CreditCard
 2020-01-01 open Equity:Opening-Balances
-2020-01-01 open Income:Salary
+2020-01-01 open Income:Dividends:VTI
 2020-01-01 open Expenses:Food
-""") == {
-        "Assets:Checking": ["USD"],
-        "Liabilities:CreditCard": ["USD"],
-        "Equity:Opening-Balances": ["USD"],
-        "Income:Salary": ["USD"],
-        "Expenses:Food": ["USD"],
-    }
+""")
+    assert len(limited) == 4
+    assert not any(limited.values())
 
 
 def test_asset_accounts_named_for_a_commodity_are_limited_to_it():
@@ -60,18 +62,16 @@ def test_asset_accounts_named_for_a_commodity_are_limited_to_it():
     }
 
 
-def test_other_accounts_are_limited_to_the_operating_currency():
+def test_asset_accounts_not_named_exactly_are_limited_to_the_operating_currency():
     assert currencies("""
 2020-01-01 commodity BRK.B
 2020-01-01 open Assets:Brokerage:BND       ; not declared
 2020-01-01 open Assets:Brokerage:BRK-B     ; not exactly the name
 2020-01-01 open Assets:VTI:Pending         ; not the last component
-2020-01-01 open Income:Dividends:VTI       ; not an asset
 """) == {
         "Assets:Brokerage:BND": ["USD"],
         "Assets:Brokerage:BRK-B": ["USD"],
         "Assets:VTI:Pending": ["USD"],
-        "Income:Dividends:VTI": ["USD"],
     }
 
 
