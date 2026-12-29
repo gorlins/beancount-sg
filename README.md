@@ -115,6 +115,18 @@ plugin "beancount_sg.plugins.tag_travel" "{'travel_accounts': ['Expenses:Travel'
 Tags travel spending, and everyday spending while away (per `travel` events), with `#travel` and a
 trip tag such as `#new-york-city-2024`.
 
+### `beancount_sg.plugins.single_currency`
+
+```beancount
+plugin "beancount_sg.plugins.single_currency"
+```
+
+Limits every account to a single currency: the commodity an asset account is named for, if its last
+component is exactly a declared commodity (e.g. `Assets:Brokerage:VTI`), otherwise the first
+`operating_currency`. Fills in `open` directives without a currency, so Beancount reports postings
+in any other, with an error for those that list a different one or several. List it after any plugins
+that open accounts, such as `auto_accounts`.
+
 ## Fava extensions
 
 These need the `fava` extra. See [`docs/fava`](docs/fava/README.md) for how to use each report,
