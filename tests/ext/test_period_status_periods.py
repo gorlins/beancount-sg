@@ -201,10 +201,11 @@ def test_a_row_needs_each_subaccounts_balances():
     )
     assert list(found) == ["Assets:Broker"]
     first, second, third = found["Assets:Broker"].values()
-    assert first.missing == ("USD in Cash balance on or after 2024-04-01",)
+    assert first.reasons == ["balance confirmed on 2024-07-01"]  # the cash's
     assert second.failing == ("balance of VTI on 2024-07-01 fails by 1 VTI",)
     assert second.missing == ()
-    assert third.status is Status.COMPLETE  # the parent's balance checks the cash
+    assert third.failing == second.failing  # it starts with that balance
+    assert third.missing == ()  # the parent's balance checks the cash
 
 
 def test_a_subaccount_closed_at_zero_needs_no_balance():
@@ -278,10 +279,10 @@ def test_no_periods_yet():
         ("2024-04-01", Status.COMPLETE),
         ("2024-04-18", Status.COMPLETE),
         ("2024-06-30", Status.COMPLETE),
-        ("2024-07-01", Status.MISSING),  # the next period's closing balance
+        ("2024-10-10", Status.COMPLETE),  # however much later
     ],
 )
-def test_the_closing_balance_is_checked_by_the_end_of_the_next_period(date, status):
+def test_the_closing_balance_is_checked_after_the_period(date, status):
     period = checking(f"{date} balance Assets:Checking  100 USD")["2024-Q1"]
     assert period.status is status
     missing = ("USD balance on or after 2024-04-01",) if status is Status.MISSING else ()
@@ -304,13 +305,43 @@ def test_failing_balances():
     assert found["2024-Q3"].missing == ("USD balance on or after 2024-10-01",)
 
 
-def test_a_later_passing_balance_confirms_the_period():
+def test_the_next_balance_after_the_period_must_pass():
     found = checking("""
 2024-04-05 balance Assets:Checking  90 USD
 2024-05-05 balance Assets:Checking  100 USD
+2024-07-01 balance Assets:Checking  100 USD
+2024-10-01 balance Assets:Checking  100 USD
 """)
-    assert found["2024-Q1"].status is Status.COMPLETE
-    assert found["2024-Q2"].status is Status.FAILING
+    assert found["2024-Q1"].failing == ("balance on 2024-04-05 fails by 10 USD",)
+    assert found["2024-Q2"].failing == ("balance on 2024-04-05 fails by 10 USD",)
+    assert found["2024-Q3"].status is Status.COMPLETE
+
+
+@pytest.mark.parametrize("date", ["2024-02-01", "2024-04-01"])
+def test_the_last_balance_before_the_period_must_pass(date):
+    found = checking(f"""
+{date} balance Assets:Checking  90 USD
+2024-07-01 balance Assets:Checking  100 USD
+2024-10-01 balance Assets:Checking  100 USD
+""")
+    assert found["2024-Q2"].failing == (f"balance on {date} fails by 10 USD",)
+    assert found["2024-Q3"].status is Status.COMPLETE
+
+
+def test_a_failing_balance_of_something_sold_since_is_forgotten():
+    found = checking("""
+2024-01-11 * "Euros"
+  Assets:Checking  50 EUR
+  Equity:Opening
+2024-02-01 balance Assets:Checking  40 EUR
+2024-05-01 * "No more euros"
+  Assets:Checking  -50 EUR
+  Equity:Opening
+2024-07-01 balance Assets:Checking  100 USD
+2024-10-01 balance Assets:Checking  100 USD
+""")
+    assert found["2024-Q2"].status is Status.FAILING  # held at its start
+    assert found["2024-Q3"].status is Status.COMPLETE
 
 
 def test_every_currency_held_needs_a_balance():
@@ -539,8 +570,8 @@ def test_feed_balances_are_unofficial():
 """,
         covered=False,
     )
-    # Q2 has another balance too, and Q3's says it's from a statement.
-    assert [status.unofficial for status in found.values()] == [True, False, False]
+    # Only the next balance counts, and Q3's says it's from a statement.
+    assert [status.unofficial for status in found.values()] == [True, True, False]
 
 
 @pytest.mark.parametrize(
@@ -626,10 +657,12 @@ def test_unreadable_periods_are_reported_and_ignored():
     assert {status.status for status in found.values()} == {Status.COMPLETE}
 
 
-def test_an_unconfirmed_balance_shows_only_on_its_own_period():
-    found = checking("2024-10-01 balance Assets:Checking  100 USD")
+def test_a_balance_confirms_every_period_since_the_last_one():
+    found = checking("2024-07-01 balance Assets:Checking  100 USD")
     assert [status.status for status in found.values()] == [
-        Status.MISSING,
-        Status.MISSING,
         Status.COMPLETE,
+        Status.COMPLETE,
+        Status.MISSING,
     ]
+    assert found["2024-Q1"].reasons == ["balance confirmed on 2024-07-01"]
+    assert found["2024-Q2"].reasons == []

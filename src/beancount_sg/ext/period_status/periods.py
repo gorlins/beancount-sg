@@ -16,22 +16,22 @@ their ``open`` directive, as in the Update Status report, and:
 **Periods.** A calendar quarter, for now. Everything below follows from the
 ledger's directives; nothing else is known about a period:
 
-- **Balanced:** each currency that each of the row's accounts holds at the period's
-  end has a passing balance assertion dated in the *next* period (from its first day
-  to its last), on the account or on a parent in the row, and no assertion that
-  checks a day in the period fails. An assertion checks the total of everything
-  before its date, so this confirms the closing balance, and that nothing up to it
-  is missing except what cancels out. A row holding nothing needs any one
-  assertion, e.g. of zero; an account closed at zero needs none.
+- **Balanced:** the nearest balance assertions on both sides of the period pass, and so
+  do those that check a day in it. That's the last one dated by its first day, if
+  any, and the next one dated after its last day, however much later, which there
+  must be. They're looked up for each currency that each of the row's accounts
+  holds, on the account or on a parent in the row. An assertion checks the total of
+  everything before its date, so nothing between the two is missing except what
+  cancels out. A row holding nothing needs any one assertion, e.g. of zero; an
+  account closed at zero needs none.
 - **Covered:** documents cover every day of it that the row was open. A row is an
   account that gets statements, so each period should have them.
 - **Clean:** none of its transactions are flagged ``!`` or have an uncategorized
   posting.
 - **Complete:** balanced, covered, and clean.
 
-The balance before the period needn't be confirmed: if it isn't, that shows on the
-period before. An assertion after the next period doesn't count, or the latest
-one would hide every missing statement before it.
+A later assertion can confirm several periods, so it doesn't show that each one's
+statement is there; documents do.
 
 **Documents.** A document covers the period in its ``period`` metadata, or that its
 file is named for, e.g. ``2024-Q1.statement.pdf``; see `document_period`. Its date
@@ -44,7 +44,7 @@ accounts, or a parent of the row:
 **Unofficial.** A document or balance is from a statement unless its ``source``
 metadata is something other than ``statement``, in which case it's from a feed. A
 period is unofficial if feeds' documents cover days that statements
-don't or, if no documents cover any of it, if only feeds' assertions balance it.
+don't or, if no documents cover any of it, if the next assertion is a feed's.
 """
 
 from __future__ import annotations
@@ -132,16 +132,19 @@ class AccountPeriod:
     failing: tuple[str, ...] = ()
     # What needs review.
     review: tuple[str, ...] = ()
+    # When its closing balance was confirmed, if that's after the next period.
+    confirmed_later: datetime.date | None = None
 
     @property
     def reasons(self) -> list[str]:
-        """Why the period isn't complete and official, worst first."""
+        """Why the period isn't complete and official, worst first, and any late balance."""
         unofficial = ["unofficial: no statement covers all of it"] if self.unofficial else []
         return [
             *self.failing,
             *(f"missing {item}" for item in self.missing),
             *self.review,
             *unofficial,
+            *([f"balance confirmed on {self.confirmed_later}"] if self.confirmed_later else []),
         ]
 
 
@@ -261,6 +264,19 @@ class _Member:
     closed_at_zero: bool = False
 
 
+@dataclass
+class _NearestBalances:
+    """What the assertions nearest to a period say about it."""
+
+    # The balances with no assertion after the period, if any.
+    missing: str | None = None
+    failing: list[Balance] = field(default_factory=list)
+    # The latest of the dates that the closing balances are next asserted on.
+    confirmed: datetime.date | None = None
+    # Whether only a feed asserts one of those.
+    feed: bool = False
+
+
 class _Row:
     """What the ledger says about a row's accounts, together."""
 
@@ -281,6 +297,7 @@ class _Row:
         )
         self.uncategorized: dict[datetime.date, int] = defaultdict(int)
         self.flagged: dict[datetime.date, int] = defaultdict(int)
+        self._checks_by_balance: dict[tuple[str, str], list[Balance]] = {}
 
     def add_transaction(
         self, entry: Transaction, uncategorized_accounts: Collection[str] | None
@@ -307,12 +324,13 @@ class _Row:
 
         found = []
         for period in periods:
+            opening = self._held()
             for (account, currency), number in self.changes.get(period.begin, {}).items():
                 self.members[account].held[currency] += number
-            found.append(self._status(period))
+            found.append(self._status(period, opening))
         return tuple(found)
 
-    def _status(self, period: DateRange) -> AccountPeriod:
+    def _status(self, period: DateRange, opening: set[tuple[str, str]]) -> AccountPeriod:
         if self.opened >= period.end or (
             self.closed is not None
             and self.closed <= period.begin
@@ -326,12 +344,15 @@ class _Row:
             for entry in self.assertions
             if entry.diff_amount and period.begin < entry.date <= period.end
         ]
-        unconfirmed, failed, feed = self._closing_balance(period)
-        if unconfirmed is not None:
-            missing.append(unconfirmed)
-        failing += [entry for entry in failed if entry not in failing]
+        balances = self._nearest_balances(period, opening)
+        if balances.missing is not None:
+            missing.append(balances.missing)
+        failing += [entry for entry in balances.failing if entry not in failing]
         if unofficial is None:
-            unofficial = feed
+            unofficial = balances.feed
+        confirmed_later = None
+        if balances.confirmed and balances.confirmed >= PERIOD.get_next(period.end):
+            confirmed_later = balances.confirmed
 
         review = []
         if count := self.uncategorized.get(period.begin):
@@ -357,6 +378,7 @@ class _Row:
                 for entry in sorted(failing, key=lambda entry: (entry.date, entry.account))
             ),
             tuple(review),
+            None if failing or balances.missing else confirmed_later,
         )
 
     def _failure(self, entry: Balance) -> str:
@@ -385,54 +407,84 @@ class _Row:
         unofficial = None if missing == [days] else no_statement != missing
         return [f"document for {format_days(gap)}" for gap in missing], unofficial
 
-    def _closing_balance(self, period: DateRange) -> tuple[str | None, list[Balance], bool]:
-        """What balance is missing, which fail, and whether only a feed confirms one."""
-        next_end = PERIOD.get_next(period.end)
-        # An account closed at zero by the end of the next period needs no assertion.
-        unsettled = {
-            name: member
-            for name, member in self.members.items()
-            if not (member.closed_at_zero and member.closed < next_end)
-        }
-        if not unsettled:
-            return None, [], False
+    def _checks(self, name: str, currency: str) -> list[Balance]:
+        """The assertions that check an account's balance in a currency.
 
+        One on a parent does too, since it checks its subaccounts' total.
+        """
+        key = (name, currency)
+        if key not in self._checks_by_balance:
+            self._checks_by_balance[key] = [
+                entry
+                for entry in self.assertions
+                if entry.amount.currency == currency and is_within(name, entry.account)
+            ]
+        return self._checks_by_balance[key]
+
+    def _nearest_balances(
+        self, period: DateRange, opening: set[tuple[str, str]]
+    ) -> _NearestBalances:
+        """The last assertions before the period and the next ones after it.
+
+        They're looked up for each account and currency held at its start, in
+        ``opening``, or its end.
+        """
         first = period.end
         if self.closed is not None and self.closed < period.end and self.last_transaction:
             # Nothing can follow the last transaction of a closed account.
             first = min(first, self.last_transaction + ONE_DAY)
-        asserted = [entry for entry in self.assertions if first <= entry.date < next_end]
 
-        # Accounts holding nothing need any one balance, e.g. of zero.
-        needed = {
+        closing = self._held()
+        absent = []
+        if not closing:
+            # Accounts holding nothing need any one balance, e.g. of zero.
+            upcoming = _on_nearest_date(self.assertions, min, lambda date: date >= first)
+            closing = {(entry.account, entry.amount.currency) for entry in upcoming}
+            if not closing and not all(member.closed_at_zero for member in self.members.values()):
+                absent.append("")
+
+        found = _NearestBalances()
+        for name, currency in sorted(opening | closing):
+            checks = self._checks(name, currency)
+            nearest = _on_nearest_date(checks, max, lambda date: date <= period.begin)
+            if (name, currency) in closing:
+                after = _on_nearest_date(checks, min, lambda date: date >= first)
+                if after:
+                    found.confirmed = max(after[0].date, found.confirmed or after[0].date)
+                    found.feed |= all(is_feed(entry) for entry in after)
+                # Closing an account at zero confirms its balance too.
+                elif name not in self.members or not self.members[name].closed_at_zero:
+                    absent.append(self._label(name, currency))
+                nearest += after
+            found.failing += [
+                entry for entry in nearest if entry.diff_amount and entry not in found.failing
+            ]
+        if absent:
+            currencies = f"{', '.join(absent)} " if any(absent) else ""
+            found.missing = f"{currencies}balance on or after {first}"
+        return found
+
+    def _held(self) -> set[tuple[str, str]]:
+        """The accounts and currencies with a balance, at the end of the period reached so far."""
+        return {
             (name, currency)
-            for name, member in unsettled.items()
+            for name, member in self.members.items()
             for currency, number in member.held.items()
             if number
-        } or {(entry.account, entry.amount.currency) for entry in asserted}
-        absent = []
-        failed: list[Balance] = []
-        feed = False
-        for name, currency in sorted(needed):
-            # An assertion on a parent checks its subaccounts' total.
-            checks = [
-                entry
-                for entry in asserted
-                if entry.amount.currency == currency and is_within(name, entry.account)
-            ]
-            passing = [entry for entry in checks if not entry.diff_amount]
-            if not checks:
-                absent.append(self._label(name, currency))
-            elif not passing:
-                earliest = min(checks, key=lambda entry: entry.date)
-                if earliest not in failed:
-                    failed.append(earliest)
-            elif all(is_feed(entry) for entry in passing):
-                feed = True
-        if absent or not needed:
-            currencies = f"{', '.join(absent)} " if absent else ""
-            return f"{currencies}balance on or after {first}", failed, feed
-        return None, failed, feed
+        }
+
+
+def _on_nearest_date(
+    entries: Iterable[Balance],
+    nearest: Callable[[Iterable[datetime.date]], datetime.date],
+    is_candidate: Callable[[datetime.date], bool],
+) -> list[Balance]:
+    """The assertions on the first (``min``) or last (``max``) of the candidate dates."""
+    candidates = [entry for entry in entries if is_candidate(entry.date)]
+    if not candidates:
+        return []
+    date = nearest(entry.date for entry in candidates)
+    return [entry for entry in candidates if entry.date == date]
 
 
 def _open_days(period: DateRange, opened: datetime.date, closed: datetime.date | None) -> DateRange:

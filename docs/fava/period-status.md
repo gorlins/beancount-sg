@@ -18,7 +18,7 @@ A period is **complete** if it's balanced, covered, and clean:
 
 | | Means | From |
 | --- | --- | --- |
-| **Balanced** | Every balance assertion in it passes, and so does one after it closes, in the next period | `balance` directives |
+| **Balanced** | The last balance assertion before it, any in it, and the next one after it all pass | `balance` directives |
 | **Covered** | Its documents cover every day of it | `document` directives |
 | **Clean** | Nothing in it is marked as needing a fix: no `!` flags or uncategorized postings | transactions |
 
@@ -29,8 +29,9 @@ the second check: an account on this page gets statements, so every period shoul
 Each cell shows the first of these that applies:
 
 - **Grey:** the account wasn't open.
-- **Red (✗), failing:** a balance assertion that checks the period fails, so the ledger is wrong.
-- **Light red (?), missing:** no balance assertion confirms the period, or part of it has no document.
+- **Red (✗), failing:** a balance assertion in the period, or the nearest one before or after it, fails,
+  so the ledger is wrong.
+- **Light red (?), missing:** no balance assertion follows the period, or part of it has no document.
   Nothing is known to be wrong, but there's something to add.
 - **Amber (!), needs review:** balanced and covered, but not clean.
 - **Green (✓), complete.**
@@ -43,24 +44,26 @@ Plaid rather than statements.
 Beancount checks a `balance` at the start of its day, against everything before it. A period is
 balanced if:
 
-1. **Each balance held at its end has a passing assertion dated in the next period,** from that
-   period's first day to its last. For the first quarter, that's April 1 to June 30. Statements
-   needn't end with the period: one that closes on April 17, asserted on April 18, confirms the
-   first quarter. With no assertion then, the period is missing a balance; if there are some but
-   they all fail, it's failing.
-2. **No assertion that checks a day in the period fails,** even if a later one passes. For the first
-   quarter, those are dated January 2 to April 1.
+1. **The next assertion after it passes,** however much later it is. For the first quarter, that's
+   the first one dated April 1 or later. With none, the period is missing a balance.
+2. **The last assertion before it passes,** if there is one. For the first quarter, that's the last
+   one dated January 1 or earlier.
+3. **Every assertion that checks a day in it passes.** For the first quarter, those are dated
+   January 2 to April 1.
 
-An assertion after the next period doesn't count. It would also confirm the total, but then the
-latest balance would hide every missing statement before it.
+So statements needn't end with the period, and a quarter without an assertion of its own is still
+balanced if those around it are. Hovering over it says when its balance was confirmed, if that's
+after the next period. A failing assertion marks every period back to the assertion before it and on
+to the one after it, since the error could be in any of them.
 
-The balance before the period needn't be confirmed. If it isn't, that shows on the period before, so
-one missing statement marks one period.
+One assertion can confirm several periods, so it doesn't show that each one's statement was
+imported. [Documents](#covered) do.
 
-"Each balance held" is each currency in the account and in each subaccount in its row. An assertion
-on the parent also works, since it checks its subaccounts' total. An account holding nothing needs
-any one assertion, such as of zero, and an account closed with nothing left in it needs none. If
-it's closed during the period with something left, any assertion after its last transaction counts.
+These are checked for each balance held: each currency in the account and in each subaccount in its
+row. An assertion on the parent also works, since it checks its subaccounts' total. An account
+holding nothing needs any one assertion, such as of zero, and an account closed with nothing left in
+it needs none. If it's closed during the period with something left, any assertion after its last
+transaction counts.
 
 ### Covered
 

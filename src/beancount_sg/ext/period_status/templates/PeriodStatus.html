@@ -160,9 +160,9 @@
       and its other filters have no effect.</li>
     <li>A period is a calendar quarter. It's complete if it's balanced, covered, and clean:
       <ul>
-        <li><em>Balanced:</em> every currency the account and its subaccounts hold at its end has a
-          passing balance assertion dated in the next period, and no assertion checking a day in it
-          fails.</li>
+        <li><em>Balanced:</em> for every currency the account and its subaccounts hold, the last
+          balance assertion before it, if any, and the next one after it both pass, however far away
+          they are, and so do those checking a day in it.</li>
         <li><em>Covered:</em> documents on the account, its subaccounts or a parent cover every day
           of it, going by their <code>period: "2024-Q1"</code> metadata or a file name like
           <code>2024-Q1.statement.pdf</code>.</li>
