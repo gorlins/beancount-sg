@@ -115,6 +115,18 @@ plugin "beancount_sg.plugins.tag_travel" "{'travel_accounts': ['Expenses:Travel'
 Tags travel spending, and everyday spending while away (per `travel` events), with `#travel` and a
 trip tag such as `#new-york-city-2024`.
 
+### `beancount_sg.plugins.auto_commodities`
+
+```beancount
+plugin "beancount_sg.plugins.auto_commodities"
+```
+
+Declares each commodity the ledger uses without a `commodity` directive, dated when it's first used,
+as Beancount's `auto_accounts` does for accounts. The added directives have the filename
+`<auto_commodities>`, so tools that write entries back to files, such as
+[beancount-db](https://github.com/gorlins/beancount-db), can leave them out. List it before plugins
+that look for declared commodities, such as `single_currency`.
+
 ### `beancount_sg.plugins.single_currency`
 
 ```beancount
