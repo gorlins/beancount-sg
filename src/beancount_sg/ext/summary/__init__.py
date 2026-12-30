@@ -22,7 +22,7 @@ from fava.ext import FavaExtensionBase, extension_endpoint
 from fava.util.date import local_today
 from flask import Response
 
-from beancount_sg.summary import LINES, Summary, summarize
+from beancount_sg.summary import ASSET_TYPES, LIABILITY_TYPES, Summary, summarize
 from beancount_sg.summary.pdf import render
 
 
@@ -30,7 +30,7 @@ class FinancialSummary(FavaExtensionBase):
     """Fava report summarizing the finances for a non-technical reader."""
 
     report_title = "Financial Summary"
-    lines = tuple(LINES.values())
+    lines = (*ASSET_TYPES.values(), *LIABILITY_TYPES.values())
 
     def summary(self) -> Summary:
         """The summary of the whole ledger, as of today."""
