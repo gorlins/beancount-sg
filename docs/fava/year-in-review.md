@@ -85,7 +85,7 @@ balance shows it growing or being paid off.
 
 | Group | Accounts |
 | --- | --- |
-| **Cash** | Cash and savings accounts: those with the `cash` [cash-flow role](#cash-flow-roles), except in a retirement account. |
+| **Cash** | Cash and savings accounts: those with the `cash` [cash-flow role](#cash-flow-roles), except in a [retirement account](summary.md#retirement-accounts). |
 | **Investments** | Other assets, unless they're property. |
 | **Property** | Assets you live in or use rather than invest: real estate, vehicles and other personal property. |
 | **Debt** | Liabilities with the `financing` role, the default: loans and credit cards. |

@@ -37,6 +37,12 @@ inferred from what the ledger already says (see `asset_line` and
 `liability_line`): its cash-flow role (`beancount_sg.cash_flow_roles`), its name,
 and the loans opened under its path.
 
+Whether an account is for retirement is a separate matter from what it holds: the
+same fund can be in an IRA and a taxable account. Everything in a retirement
+account is on the retirement line, whatever its ``asset-type``. An account is one
+if it, or a parent, is named like one (e.g. 401k or IRA), or says so with
+``retirement: TRUE`` on its ``open`` directive (see `retirement_reason`).
+
 Values are at market value in the first operating currency where there are
 prices, and as they are otherwise.
 """
@@ -64,6 +70,7 @@ from beancount_sg.currency_accounts import currency_subaccounts
 INSTITUTION_KEY, OWNER_KEY = "institution", "owner"
 # An account's line, by its key: also on a commodity's directive, for assets.
 ASSET_TYPE_KEY, LIABILITY_TYPE_KEY = "asset-type", "liability-type"
+RETIREMENT_KEY = "retirement"
 ACCOUNT_NUMBER_KEY, BILL_KEY = "account-number", "bill"
 ONE_YEAR = datetime.timedelta(days=365)
 
@@ -73,7 +80,8 @@ Amounts = dict[str, Decimal]
 
 @dataclass(frozen=True)
 class Line:
-    """A line of the statement: its key (an ``asset-type`` or ``liability-type``), and title."""
+    """A line of the statement: its key (an ``asset-type`` or ``liability-type``, except the
+    retirement line's), and title."""
 
     key: str
     title: str
@@ -104,6 +112,11 @@ LIABILITY_LINES = (
     Line("other-liabilities", "Other liabilities", True),
 )
 LINES = {line.key: line for line in ASSET_LINES + LIABILITY_LINES}
+# The line for retirement accounts, whatever they hold, so it isn't an asset type.
+RETIREMENT_LINE = LINES["retirement"]
+# The lines that can be declared, by ``asset-type`` and ``liability-type``.
+ASSET_TYPES = {line.key: line for line in ASSET_LINES if line != RETIREMENT_LINE}
+LIABILITY_TYPES = {line.key: line for line in LIABILITY_LINES}
 # The lines whose assets are in the real estate and vehicles schedule.
 PROPERTY_LINES = ("real-estate", "automobiles")
 
@@ -247,22 +260,35 @@ def _declared(
     """The line declared with ``asset-type`` or ``liability-type``, on the account or its
     nearest parent."""
     meta_key = LIABILITY_TYPE_KEY if liability else ASSET_TYPE_KEY
+    types = LIABILITY_TYPES if liability else ASSET_TYPES
     for name in account_lib.parents(account):
         key = meta.get(name, {}).get(meta_key)
-        if key in LINES and LINES[str(key)].liability == liability:
+        if key in types:
             where = "" if name == account else f" on {name}"
-            return LINES[str(key)], f"{meta_key}: {key}{where}"
+            return types[str(key)], f"{meta_key}: {key}{where}"
     return None
+
+
+def retirement_reason(account: str, meta: Mapping[str, Mapping[str, object]]) -> str | None:
+    """Why an asset account is a retirement account, or None if it isn't.
+
+    It is if its ``open``, or its nearest parent's that says, has ``retirement:
+    TRUE``; without either, if it's named like one (e.g. 401k, IRA, Roth, Pension).
+    """
+    for name in account_lib.parents(account):
+        declared = meta.get(name, {}).get(RETIREMENT_KEY)
+        if isinstance(declared, bool):
+            where = "" if name == account else f" on {name}"
+            return f"{RETIREMENT_KEY}: TRUE{where}" if declared else None
+    return "by its name" if RETIREMENT_NAMES.search(account) else None
 
 
 def commodity_lines(entries: Iterable[Directive]) -> dict[str, Line]:
     """The asset lines declared on commodities with ``asset-type``, e.g. a property's."""
     return {
-        entry.currency: LINES[str(entry.meta[ASSET_TYPE_KEY])]
+        entry.currency: ASSET_TYPES[str(entry.meta[ASSET_TYPE_KEY])]
         for entry in entries
-        if isinstance(entry, Commodity)
-        and entry.meta.get(ASSET_TYPE_KEY) in LINES
-        and not LINES[str(entry.meta[ASSET_TYPE_KEY])].liability
+        if isinstance(entry, Commodity) and entry.meta.get(ASSET_TYPE_KEY) in ASSET_TYPES
     }
 
 
@@ -284,19 +310,20 @@ def asset_line(
 ) -> tuple[Line, str]:
     """An asset's line, and why: declared, or else inferred.
 
-    In order: ``asset-type`` on the account or a parent; ``asset-type`` on the
-    commodities it holds (``held``, from `commodity_lines`); a retirement account
-    by name (e.g. 401k, IRA, Roth, Pension), even if cash; the ``cash`` role
+    In order: a retirement account (see `retirement_reason`), whatever it holds;
+    ``asset-type`` on the account or a parent; ``asset-type`` on the commodities
+    it holds (``held``, from `commodity_lines`); the ``cash`` role
     (savings if named Savings, Money Market or CD, else cash); its name
     (receivables, life insurance, a vehicle, real estate); a mortgage or vehicle
     loan opened under its path (``loans``); and otherwise stocks and bonds.
     """
+    # Retirement first: cash in a retirement account is still retirement savings.
+    retirement = retirement_reason(account, meta)
+    if retirement:
+        return RETIREMENT_LINE, retirement
     declared = _declared(meta, account, liability=False) or held
     if declared:
         return declared
-    # Retirement first: cash in a retirement account is still retirement savings.
-    if RETIREMENT_NAMES.search(account):
-        return LINES["retirement"], "by its name"
     if role.role == CASH:
         if SAVINGS_NAMES.search(account):
             return LINES["savings"], "cash, named as savings"
@@ -354,24 +381,30 @@ def _rolled_up(entries: Sequence[Directive], account_types: AccountTypes) -> dic
     """The asset and liability currency subaccounts to roll up, and their parents.
 
     One with its own line (``asset-type`` or ``liability-type`` on it, or on the
-    commodity it holds, e.g. a house's) is left apart, to stay on that line.
+    commodity it holds, e.g. a house's) is left apart, to stay on that line. In a
+    retirement account, everything is on the same line, so none are, unless only
+    the subaccount or its parent is one.
     """
     lines = commodity_lines(entries)
-    apart = {
-        entry.account
-        for entry in entries
-        if isinstance(entry, Open)
-        and (
-            ASSET_TYPE_KEY in entry.meta
-            or LIABILITY_TYPE_KEY in entry.meta
-            or not lines.keys().isdisjoint(entry.currencies or ())
+    opens = {entry.account: entry for entry in entries if isinstance(entry, Open)}
+    meta = {name: entry.meta for name, entry in opens.items()}
+
+    def apart(name: str, parent: str) -> bool:
+        if get_account_type(name) == account_types.assets:
+            retirement = [retirement_reason(account, meta) for account in (name, parent)]
+            if any(retirement):
+                return not all(retirement)
+        return (
+            ASSET_TYPE_KEY in meta[name]
+            or LIABILITY_TYPE_KEY in meta[name]
+            or not lines.keys().isdisjoint(opens[name].currencies or ())
         )
-    }
+
     return {
         name: parent
         for name, parent in currency_subaccounts(entries).items()
         if get_account_type(name) in (account_types.assets, account_types.liabilities)
-        and name not in apart
+        and not apart(name, parent)
     }
 
 

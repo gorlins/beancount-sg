@@ -126,6 +126,25 @@ def test_a_secured_loan_does_not_make_property():
     assert found["Liabilities:Brokerage:Margin"].group == DEBT
 
 
+def test_cash_in_a_retirement_account_is_an_investment():
+    ledger = (
+        LEDGER
+        + """
+2020-01-01 commodity MMF
+  asset-type: "cash"
+2020-01-01 open Assets:Taxable:MMF MMF
+2020-01-01 open Assets:IRA:MMF MMF
+2020-01-02 * "Opening"
+  Assets:Taxable:MMF  100 MMF {1.00 USD}
+  Assets:IRA:MMF  100 MMF {1.00 USD}
+  Equity:Opening
+"""
+    )
+    _, found = classes(ledger)
+    assert found["Assets:Taxable:MMF"].group == CASH
+    assert found["Assets:IRA:MMF"].group == INVESTMENTS
+
+
 def test_asset_type_inheritance_does_not_depend_on_open_order():
     ledger = (
         LEDGER

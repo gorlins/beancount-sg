@@ -53,13 +53,14 @@ e.g. `open Assets:Wise:EUR EUR`, isn't listed on its own but counted as part of 
 of `Brokerage`, on one line with its total. The account is closed once all of them are, so a sold holding isn't listed as a closed account. If the parent has no
 institution, owner or number, it takes theirs, if they agree. A subaccount with its own
 [`asset-type` or `liability-type`](#which-line-an-account-is-on), or whose commodity has one, e.g. a
-house, is still listed on its own.
+house, is still listed on its own, except in a retirement account, which is on one line whatever it
+holds.
 
 | Assets | Liabilities |
 | --- | --- |
 | Cash on hand and in banks (`cash`) | Credit cards and accounts payable (`credit-cards`) |
 | Savings accounts (`savings`) | Notes payable to banks and others (`notes-payable`) |
-| IRA or other retirement accounts (`retirement`) | Installment loans, auto (`auto-loans`) |
+| IRA or other [retirement accounts](#retirement-accounts) | Installment loans, auto (`auto-loans`) |
 | Accounts and notes receivable (`receivables`) | Installment loans, other (`installment-loans`) |
 | Life insurance, cash surrender value (`life-insurance`) | Loans against life insurance (`life-insurance-loans`) |
 | Stocks and bonds (`stocks-bonds`) | Mortgages on real estate (`mortgages`) |
@@ -73,8 +74,7 @@ house, is still listed on its own.
 Without a declaration, each account's line is inferred from what the ledger already says:
 
 - **Assets**, in order:
-  1. A retirement account by name (401k, 403b, 457, IRA, Roth, Pension, TSP or Retirement), even
-     its cash.
+  1. A [retirement account](#retirement-accounts), even its cash.
   2. The `cash` [cash-flow role](cash-flow.md#the-statement): named with Cash, Checking, Savings or
      Bank, or declared `cash`. Savings if named Savings, Money Market or CD; otherwise cash.
   3. By name: receivables, life insurance, a vehicle (Car, Auto, Vehicle, Truck, Motorcycle, Boat,
@@ -101,6 +101,26 @@ e.g. a property tracked as its own commodity:
 
 2020-01-01 open Liabilities:Family:Loan USD
   liability-type: "notes-payable"
+```
+
+### Retirement accounts
+
+Whether an account is for retirement is separate from the type of asset it holds: the same fund can
+be in an IRA and in a taxable account. So `retirement` isn't an asset type, and everything in a
+retirement account is on the retirement line, whatever the `asset-type` of the account or its
+commodities. For example, a money market fund declared `asset-type: "cash"` is cash in a brokerage
+account, and retirement savings in an IRA.
+
+An account is a retirement account if part of its name starts with 401k, 403b, 457, Roth, Pension or
+Retirement, or is IRA or TSP. If its name doesn't say, or misleads, declare it on its `open`
+directive, which also applies to its subaccounts:
+
+```beancount
+2020-01-01 open Assets:Vanguard:Rollover
+  retirement: TRUE
+
+2020-01-01 open Assets:Bank:RothFamilyTrust USD
+  retirement: FALSE
 ```
 
 The Fava page's "How accounts are placed on the statement" lists each account's line and why.

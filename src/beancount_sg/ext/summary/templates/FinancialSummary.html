@@ -200,7 +200,8 @@
   <p>Each open account's line, and why: declared with <code>asset-type</code> or
     <code>liability-type</code> (on the account, a parent, or for an asset the commodity it
     holds), or inferred from its cash-flow role, name, or the loans opened under its path. Declare
-    one to change it, e.g. <code>asset-type: "real-estate"</code>.</p>
+    one to change it, e.g. <code>asset-type: "real-estate"</code>. Retirement accounts are on their
+    own line, whatever they hold: by name, or with <code>retirement: TRUE</code>.</p>
   <table>
     <thead><tr><th>Account</th><th>Line</th><th>Because</th></tr></thead>
     <tbody>
@@ -235,9 +236,15 @@
       {% for line in extension.lines if not line.liability %}<code>{{ line.key }}</code>{% if not loop.last %}, {% endif %}{% endfor %};
       the liability types
       {% for line in extension.lines if line.liability %}<code>{{ line.key }}</code>{% if not loop.last %}, {% endif %}{% endfor %}.</li>
+    <li>A retirement account is on the retirement line whatever its asset type. It's recognized by
+      its name (e.g. <code>401k</code> or <code>IRA</code>); if its name doesn't say, or misleads,
+      declare <code>retirement: TRUE</code> or <code>FALSE</code> on its <code>open</code> directive
+      or a parent's: <pre>2020-01-01 open Assets:Vanguard:Rollover
+  retirement: TRUE</pre></li>
     <li>A subaccount limited to the one currency or commodity it's named for, e.g.
       <code>open Assets:Wise:EUR EUR</code> or <code>open Assets:Brokerage:VTI VTI</code>, is counted as part of its parent, unless it or its
-      commodity has its own <code>asset-type</code> or <code>liability-type</code>.</li>
+      commodity has its own <code>asset-type</code> or <code>liability-type</code>. In a retirement
+      account, it's always counted as part of its parent.</li>
     <li>Mark each bill: an expense account, or a loan or card the bill pays, with
       <code>bill: TRUE</code> to use its name, or a name for the reader. Its payments are the
       transactions adding to the account: <pre>2020-01-01 open Expenses:Home:Electric USD

@@ -211,6 +211,66 @@ def test_declared_types_on_an_account_a_parent_or_a_commodity():
     assert found["Assets:Bank:Wrong"].line.key == "cash"
 
 
+RETIREMENT = """
+2020-01-01 commodity MMF
+  asset-type: "cash"
+2020-01-01 open Assets:Taxable:MMF MMF
+2020-01-01 open Assets:IRA:MMF MMF
+2020-01-01 open Assets:IRA:VTI VTI
+2020-01-01 open Assets:Rollover
+  retirement: TRUE
+2020-01-01 open Assets:Rollover:Stable
+  asset-type: "cash"
+2020-01-01 open Assets:RothFamilyTrust USD
+  retirement: FALSE
+2020-01-01 open Assets:Old USD
+  asset-type: "retirement"
+2024-01-02 * "Opening"
+  Assets:Taxable:MMF  100 MMF {1.00 USD}
+  Assets:IRA:MMF  200 MMF {1.00 USD}
+  Assets:IRA:VTI  10 VTI {100 USD}
+  Assets:Rollover:Stable  300 USD
+  Assets:RothFamilyTrust  400 USD
+  Assets:Old  500 USD
+  Equity:Opening
+"""
+
+
+def test_retirement_accounts_are_on_their_line_whatever_they_hold():
+    found = {
+        item.account: (item.line.key, item.reason)
+        for item in summary_of(LEDGER + RETIREMENT).open_accounts
+    }
+    assert found["Assets:Taxable:MMF"] == ("cash", "asset-type: cash on commodity MMF")
+    # The IRA's money market fund is part of it, like its other funds.
+    assert found["Assets:IRA"] == ("retirement", "by its name")
+    assert not {"Assets:IRA:MMF", "Assets:IRA:VTI"} & found.keys()
+    assert found["Assets:Rollover:Stable"] == ("retirement", "retirement: TRUE on Assets:Rollover")
+    assert found["Assets:RothFamilyTrust"][0] == "stocks-bonds"
+    # It isn't an asset type.
+    assert found["Assets:Old"][0] == "stocks-bonds"
+
+
+def test_a_subaccount_stays_apart_if_only_it_is_for_retirement():
+    ledger = (
+        LEDGER
+        + """
+2020-01-01 open Assets:Brokerage
+2020-01-01 open Assets:Brokerage:VTI VTI
+2020-01-01 open Assets:Brokerage:TDF TDF
+  retirement: TRUE
+2024-01-02 * "Opening"
+  Assets:Brokerage:VTI  10 VTI {100 USD}
+  Assets:Brokerage:TDF  10 TDF {50 USD}
+  Equity:Opening
+"""
+    )
+    found = {item.account: item.line.key for item in summary_of(ledger).open_accounts}
+    assert found["Assets:Brokerage:TDF"] == "retirement"
+    assert found["Assets:Brokerage"] == "stocks-bonds"
+    assert "Assets:Brokerage:VTI" not in found
+
+
 def test_real_estate_and_vehicles():
     [home] = summary_of().properties
     assert home.asset.account == "Assets:Home"
